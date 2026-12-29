@@ -1,0 +1,67 @@
+# Hosts
+
+Host inventory, network topology mapping.
+
+> Tool descriptions mirror Mythic MCP Server metadata. Call MCP `tools/list` for the live JSON Schema if exact schema validation is needed. See [SKILL.md](../../SKILL.md) for operating rules.
+
+---
+
+## `mythic_get_hosts`
+
+Get all hosts tracked in a specific operation
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
+
+---
+
+## `mythic_get_host_by_id`
+
+Get detailed information about a specific host by its ID
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `host_id` | `int` | **required** | ID of the host |
+
+---
+
+## `mythic_get_host_by_hostname`
+
+Get detailed information about a specific host by its hostname
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `hostname` | `string` | **required** | Hostname to search for |
+
+---
+
+## `mythic_get_host_network_map`
+
+Get network topology map showing host relationships in an operation
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
+
+---
+
+## `mythic_get_callbacks_for_host`
+
+Get all callbacks (agents) running on a specific host, searched by hostname. Use mythic_get_hosts to find available hostnames.
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `hostname` | `string` | **required** | Hostname to search for (case-insensitive). Get hostnames from mythic_get_hosts or mythic_get_callbacks. |
+
+---

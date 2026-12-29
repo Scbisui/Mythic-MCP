@@ -1,0 +1,119 @@
+# Tags
+
+Flexible tagging system for any Mythic object.
+
+> Tool descriptions mirror Mythic MCP Server metadata. Call MCP `tools/list` for the live JSON Schema if exact schema validation is needed. See [SKILL.md](../../SKILL.md) for operating rules.
+
+---
+
+## `mythic_get_tag_types`
+
+Get a list of all tag types (categories for tags) in the server's pinned operation
+
+_No parameters._
+
+---
+
+## `mythic_get_tag_type`
+
+Get details of a specific tag type by ID
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `tag_type_id` | `int` | **required** | ID of the tag type to retrieve |
+
+---
+
+## `mythic_create_tag_type`
+
+Create a new tag type (category)
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `name` | `string` | **required** | Name of the tag type |
+| `description` | `*string` | _optional_ | Description of the tag type |
+| `color` | `*string` | _optional_ | Hex color code (e.g. #FF5733) |
+
+---
+
+## `mythic_update_tag_type`
+
+Update an existing tag type's name, description, or color (use mythic_delete_tag_type to delete)
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `tag_type_id` | `int` | **required** | ID of the tag type to update |
+| `name` | `*string` | _optional_ | New name for the tag type |
+| `description` | `*string` | _optional_ | New description |
+| `color` | `*string` | _optional_ | New hex color code |
+
+---
+
+## `mythic_delete_tag_type`
+
+Delete a tag type
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `tag_type_id` | `int` | **required** | ID of the tag type to delete |
+
+---
+
+## `mythic_create_tag`
+
+Create a tag and apply it to an object (task, callback, file, etc.)
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `tag_type_id` | `int` | **required** | ID of the tag type to use |
+| `source_type` | `string` | **required** | Type of object to tag (task/callback/filemeta/payload/artifact/process/keylog) |
+| `source_id` | `int` | **required** | ID of the object to tag. For task and callback sources this is the operation-scoped display_id shown in the Mythic UI. |
+
+---
+
+## `mythic_get_tag`
+
+Get details of a specific tag by ID
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `tag_id` | `int` | **required** | ID of the tag to retrieve |
+
+---
+
+## `mythic_get_tags`
+
+Get all tags for a specific object
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `source_type` | `string` | **required** | Type of object (task/callback/filemeta/etc.) |
+| `source_id` | `int` | **required** | ID of the object. For task and callback sources this is the operation-scoped display_id shown in the Mythic UI. |
+
+---
+
+## `mythic_delete_tag`
+
+Delete a tag from an object
+
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `tag_id` | `int` | **required** | ID of the tag to delete |
+
+---
