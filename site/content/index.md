@@ -9,7 +9,8 @@ hide:
 # :zap: Mythic MCP Server
 
 <p class="tagline">
-AI-powered red team operations — give your AI assistant full control of the
+AI-powered red team operations — give your AI assistant scoped control of a
+single pinned operation in the
 <a href="https://github.com/its-a-feature/Mythic">Mythic C2 Framework</a>.
 </p>
 
@@ -20,11 +21,11 @@ AI-powered red team operations — give your AI assistant full control of the
 
 <div class="stats" markdown>
 <div class="stat-card" markdown>
-<div class="number">148</div>
+<div class="number">118</div>
 <div class="label">MCP Tools</div>
 </div>
 <div class="stat-card" markdown>
-<div class="number">19</div>
+<div class="number">17</div>
 <div class="label">Categories</div>
 </div>
 <div class="stat-card" markdown>
@@ -41,17 +42,17 @@ AI-powered red team operations — give your AI assistant full control of the
 
 ## What is this?
 
-Mythic MCP Server is a **Model Context Protocol** server that wraps every
-operation in the [Mythic C2 Framework](https://github.com/its-a-feature/Mythic)
-as a structured MCP tool, so AI assistants like **Claude**, **ChatGPT**, or any
-MCP-compatible client can:
+Mythic MCP Server is a **Model Context Protocol** server that exposes
+[Mythic C2 Framework](https://github.com/its-a-feature/Mythic) capabilities as
+structured MCP tools scoped to a single pinned operation, so AI assistants like
+**Claude**, **ChatGPT**, or any MCP-compatible client can:
 
 - :key: **Authenticate** with Mythic instances
 - :package: **Build and deploy** payloads (Xenon, Poseidon, Forge, …)
 - :satellite: **Manage callbacks** — issue tasks, read output, pivot
 - :file_folder: **Upload / download** files, screenshots, keylogs
 - :shield: **Map MITRE ATT&CK** techniques to every action
-- :bar_chart: **Query operations** — hosts, credentials, artifacts, processes
+- :bar_chart: **Query operation data** — hosts, credentials, artifacts, processes
 
 All through natural language — the AI translates intent into the right tool
 calls automatically.
@@ -89,22 +90,21 @@ results the AI can reason about.
 | Category | Tools | Description |
 |----------|:-----:|-------------|
 | [Authentication](tools/authentication.md) | 7 | Login, logout, API tokens, session management |
-| [Operations](tools/operations.md) | 11 | Campaign management, event logs, global settings |
-| [Operators](tools/operators.md) | 12 | User accounts, preferences, invite links |
+| [Bulk Operations](tools/bulk-operations.md) | 3 | Bulk tasking, batch retrieval, task search |
 | [Callbacks](tools/callbacks.md) | 11 | Active agent sessions, P2P edges, tokens |
-| [Tasks & Responses](tools/tasks.md) | 18 | Issue commands, read output, OPSEC bypass |
+| [Tasks & Responses](tools/tasks.md) | 19 | Issue commands, read output, OPSEC bypass |
 | [Payloads](tools/payloads.md) | 12 | Build, download, manage agent binaries |
 | [Payload Discovery](tools/payload-discovery.md) | 3 | Build params, C2 params, command lists |
 | [C2 Profiles](tools/c2-profiles.md) | 10 | Profile lifecycle, IOCs, sample messages |
 | [Commands](tools/commands.md) | 3 | Command schema and parameter introspection |
 | [Files](tools/files.md) | 8 | Upload, download, preview, bulk export |
-| [Credentials & Artifacts](tools/credentials.md) | 14 | Credential store and IOC / forensic evidence tracking |
-| [MITRE ATT&CK](tools/mitre-attack.md) | 6 | Technique lookup, task/command/operation mapping |
+| [Credentials & Artifacts](tools/credentials.md) | 12 | Credential store and IOC / forensic evidence tracking |
+| [MITRE ATT&CK](tools/mitre-attack.md) | 5 | Technique lookup, task/command mapping |
 | [Hosts](tools/hosts.md) | 5 | Host inventory, network topology |
-| [Processes](tools/processes.md) | 5 | Process enumeration and tree views |
+| [Processes](tools/processes.md) | 4 | Process enumeration and tree views |
 | [Screenshots](tools/screenshots.md) | 6 | Capture, timeline, thumbnail, download |
-| [Keylogs](tools/keylogs.md) | 3 | Keylogger data retrieval |
-| [Tags](tools/tags.md) | 10 | Tagging system for any Mythic object |
+| [Keylogs](tools/keylogs.md) | 2 | Keylogger data retrieval by callback |
+| [Tags](tools/tags.md) | 9 | Tagging system for any Mythic object |
 | [Documentation](tools/documentation.md) | 2 | Browse agent/C2 docs from within the AI |
 
 ---
@@ -117,15 +117,22 @@ go build -o mythic-mcp ./cmd/mythic-mcp
 
 # Run (stdio mode for Claude Desktop)
 MYTHIC_URL=https://mythic:7443 \
-MYTHIC_API_TOKEN=your-token \
+MYTHIC_API_TOKEN=mtk_your-token \
+MYTHIC_EXPECTED_OPERATION=your-operation \
   ./mythic-mcp
 
 # Run (HTTP/SSE mode for remote clients)
 MCP_TRANSPORT=http MCP_HTTP_PORT=3333 \
 MYTHIC_URL=https://mythic:7443 \
-MYTHIC_API_TOKEN=your-token \
+MYTHIC_API_TOKEN=mtk_your-token \
+MYTHIC_EXPECTED_OPERATION=your-operation \
   ./mythic-mcp
 ```
+
+In token mode (`MYTHIC_API_TOKEN`), no `mythic_login` is needed; the server
+pins the authenticated user's current operation and rejects cross-operation
+access. Username/password login mode requires `MYTHIC_EXPECTED_OPERATION` for
+strict single-operation isolation.
 
 See the [Getting Started](getting-started/index.md) guide for full instructions.
 

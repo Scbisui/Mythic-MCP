@@ -16,37 +16,37 @@ func (s *Server) registerScreenshotsTools() {
 	// mythic_get_screenshots - List screenshots for a callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshots",
-		Description: "Get screenshots captured by a specific callback",
+		Description: "Get screenshots captured by a specific callback in the server's pinned operation",
 	}, s.handleGetScreenshots)
 
 	// mythic_get_screenshot_by_id - Get specific screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_by_id",
-		Description: "Get detailed information about a specific screenshot by its ID",
+		Description: "Get detailed information about a specific screenshot by its ID in the server's pinned operation",
 	}, s.handleGetScreenshotByID)
 
 	// mythic_get_screenshot_timeline - Get screenshots in time range
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_timeline",
-		Description: "Get screenshots from a callback within a specific time range",
+		Description: "Get screenshots from a callback within a specific time range in the server's pinned operation",
 	}, s.handleGetScreenshotTimeline)
 
 	// mythic_get_screenshot_thumbnail - Download screenshot thumbnail
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_thumbnail",
-		Description: "Download thumbnail image of a screenshot",
+		Description: "Download thumbnail image of a screenshot in the server's pinned operation",
 	}, s.handleGetScreenshotThumbnail)
 
 	// mythic_download_screenshot - Download full screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_download_screenshot",
-		Description: "Download the full resolution screenshot image",
+		Description: "Download the full resolution screenshot image from the server's pinned operation",
 	}, s.handleDownloadScreenshot)
 
 	// mythic_delete_screenshot - Delete a screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_delete_screenshot",
-		Description: "Delete a screenshot from Mythic (destructive operation)",
+		Description: "Delete a screenshot from the server's pinned operation (destructive operation)",
 	}, s.handleDeleteScreenshot)
 }
 
@@ -88,6 +88,9 @@ func (s *Server) handleGetScreenshots(ctx context.Context, req *mcp.CallToolRequ
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if err := s.validateCallbackOperation(callback); err != nil {
+		return nil, nil, err
 	}
 
 	screenshots, err := s.mythicClient.GetScreenshots(ctx, callback.ID, args.Limit)
@@ -159,6 +162,9 @@ func (s *Server) handleGetScreenshotTimeline(ctx context.Context, req *mcp.CallT
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	if err := s.validateCallbackOperation(callback); err != nil {
+		return nil, nil, err
+	}
 
 	screenshots, err := s.mythicClient.GetScreenshotTimeline(ctx, callback.ID, &startTime, &endTime)
 	if err != nil {
@@ -211,17 +217,17 @@ func (s *Server) handleGetScreenshotThumbnail(ctx context.Context, req *mcp.Call
 	encodedData := base64.StdEncoding.EncodeToString(thumbnailData)
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Screenshot thumbnail for %s (%s):\n\nBase64 encoded data:\n%s",
-						args.AgentFileID, formatBytes(int64(len(thumbnailData))), encodedData),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Screenshot thumbnail for %s (%s):\n\nBase64 encoded data:\n%s",
+					args.AgentFileID, formatBytes(int64(len(thumbnailData))), encodedData),
 			},
-		}, map[string]interface{}{
-			"agent_file_id": args.AgentFileID,
-			"size":          len(thumbnailData),
-			"base64_data":   encodedData,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"agent_file_id": args.AgentFileID,
+		"size":          len(thumbnailData),
+		"base64_data":   encodedData,
+	}, nil
 }
 
 // handleDownloadScreenshot downloads a full screenshot
@@ -253,17 +259,17 @@ func (s *Server) handleDownloadScreenshot(ctx context.Context, req *mcp.CallTool
 	encodedData := base64.StdEncoding.EncodeToString(screenshotData)
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Downloaded screenshot %s (%s):\n\nBase64 encoded data:\n%s",
-						args.AgentFileID, formatBytes(int64(len(screenshotData))), encodedData),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Downloaded screenshot %s (%s):\n\nBase64 encoded data:\n%s",
+					args.AgentFileID, formatBytes(int64(len(screenshotData))), encodedData),
 			},
-		}, map[string]interface{}{
-			"agent_file_id": args.AgentFileID,
-			"size":          len(screenshotData),
-			"base64_data":   encodedData,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"agent_file_id": args.AgentFileID,
+		"size":          len(screenshotData),
+		"base64_data":   encodedData,
+	}, nil
 }
 
 // handleDeleteScreenshot deletes a screenshot
@@ -274,15 +280,15 @@ func (s *Server) handleDeleteScreenshot(ctx context.Context, req *mcp.CallToolRe
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully deleted screenshot %s", args.AgentFileID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully deleted screenshot %s", args.AgentFileID),
 			},
-		}, map[string]interface{}{
-			"agent_file_id": args.AgentFileID,
-			"deleted":       true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"agent_file_id": args.AgentFileID,
+		"deleted":       true,
+	}, nil
 }
 
 // formatBytes formats bytes into human-readable string

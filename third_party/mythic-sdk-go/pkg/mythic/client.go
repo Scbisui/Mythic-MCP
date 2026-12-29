@@ -1,0 +1,585 @@
+package mythic
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"strings"
+	"sync"
+
+	"github.com/hasura/go-graphql-client"
+)
+
+// Client is the main Mythic SDK client.
+type Client struct {
+	// config holds the client configuration
+	config *Config
+
+	// graphqlClient is the underlying GraphQL client
+	graphqlClient *graphql.Client
+
+	// httpClient is the underlying HTTP client
+	httpClient *http.Client
+
+	// authenticated tracks whether the client is authenticated
+	authenticated bool
+
+	// authMutex protects authentication state
+	authMutex sync.RWMutex
+
+	// currentOperationID is the currently selected/pinned operation ID. It is
+	// protected by authMutex.
+	currentOperationID *int
+
+	// operationPinned records that the operation was explicitly selected (e.g.
+	// by the server's operation guard) and must not be silently replaced by
+	// background whoami/token-refresh responses.
+	operationPinned bool
+
+	// subscriptionClient is the WebSocket subscription client
+	subscriptionClient *graphql.SubscriptionClient
+
+	// subscriptionMutex protects subscription client initialization
+	subscriptionMutex sync.Mutex
+
+	// activeSubscriptions tracks active subscriptions by ID
+	activeSubscriptions map[string]*subscriptionContext
+
+	// subscriptionsMutex protects the activeSubscriptions map
+	subscriptionsMutex sync.RWMutex
+}
+
+// subscriptionContext holds the context for an active subscription
+type subscriptionContext struct {
+	cancel  context.CancelFunc
+	closeFn func() error
+}
+
+// NewClient creates a new Mythic client with the provided configuration.
+func NewClient(config *Config) (*Client, error) {
+	if config == nil {
+		config = DefaultConfig()
+	}
+
+	if err := config.Validate(); err != nil {
+		return nil, WrapError("NewClient", err, "invalid configuration")
+	}
+
+	// Mythic 4 authenticates both opaque mtk_ API tokens and JWT access
+	// tokens with Authorization: Bearer. Keep the token on AccessToken so
+	// GraphQL, REST webhooks, and file transfers share one header.
+	if config.APIToken != "" && config.AccessToken == "" {
+		config.AccessToken = config.APIToken
+	}
+
+	// Create cookie jar for session management
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		return nil, WrapError("NewClient", err, "failed to create cookie jar")
+	}
+
+	// Create HTTP client with optional TLS skip verification
+	httpClient := &http.Client{
+		Timeout: config.Timeout,
+		Jar:     jar,
+	}
+
+	if config.SkipTLSVerify {
+		httpClient.Transport = &http.Transport{
+			TLSClientConfig: &tls.Config{
+				InsecureSkipVerify: true,
+			},
+		}
+	}
+
+	// Construct GraphQL endpoint URL
+	scheme := "https"
+	if !config.SSL {
+		scheme = "http"
+	}
+	graphqlURL := fmt.Sprintf("%s://%s/graphql/", scheme, stripScheme(config.ServerURL))
+
+	// Create GraphQL client
+	gqlClient := graphql.NewClient(graphqlURL, httpClient)
+
+	client := &Client{
+		config:              config,
+		graphqlClient:       gqlClient,
+		httpClient:          httpClient,
+		authenticated:       false,
+		activeSubscriptions: make(map[string]*subscriptionContext),
+	}
+
+	// If we have an API token or access token, consider authenticated
+	if config.APIToken != "" || config.AccessToken != "" {
+		client.authenticated = true
+	}
+
+	return client, nil
+}
+
+// IsAuthenticated returns whether the client is authenticated.
+func (c *Client) IsAuthenticated() bool {
+	c.authMutex.RLock()
+	defer c.authMutex.RUnlock()
+	return c.authenticated
+}
+
+// configSnapshot returns a copy of the client configuration protected by
+// authMutex so concurrent token/credential updates cannot race with readers.
+func (c *Client) configSnapshot() Config {
+	c.authMutex.RLock()
+	defer c.authMutex.RUnlock()
+	return *c.config
+}
+
+// GetConfig returns a copy of the client configuration.
+func (c *Client) GetConfig() Config {
+	return c.configSnapshot()
+}
+
+// Close closes the client and releases resources.
+func (c *Client) Close() error {
+	// Close all active subscriptions
+	c.subscriptionsMutex.Lock()
+	for _, subCtx := range c.activeSubscriptions {
+		if subCtx.cancel != nil {
+			subCtx.cancel()
+		}
+		if subCtx.closeFn != nil {
+			_ = subCtx.closeFn() //nolint:errcheck // Cleanup function, error not critical
+		}
+	}
+	c.activeSubscriptions = make(map[string]*subscriptionContext)
+	c.subscriptionsMutex.Unlock()
+
+	// Close subscription client if initialized
+	c.subscriptionMutex.Lock()
+	if c.subscriptionClient != nil {
+		_ = c.subscriptionClient.Close() //nolint:errcheck // Best effort cleanup
+		c.subscriptionClient = nil
+	}
+	c.subscriptionMutex.Unlock()
+
+	// Close any open connections
+	c.httpClient.CloseIdleConnections()
+	return nil
+}
+
+// SetCurrentOperation sets and pins the current operation ID for the client.
+// All subsequent API calls will use this operation context. Once pinned, the
+// operation cannot be silently repointed by GetMe or token refresh; callers
+// must explicitly set it again to change operations.
+func (c *Client) SetCurrentOperation(operationID int) {
+	c.authMutex.Lock()
+	defer c.authMutex.Unlock()
+	if operationID <= 0 {
+		c.currentOperationID = nil
+		c.operationPinned = false
+		return
+	}
+	id := operationID
+	c.currentOperationID = &id
+	c.operationPinned = true
+}
+
+// observeCurrentOperation records a server-reported operation ID only when the
+// client has no current operation yet. It never overwrites an existing or
+// pinned operation, preventing whoami/token-refresh responses from silently
+// repointing the client to another operation.
+func (c *Client) observeCurrentOperation(operationID int) {
+	if operationID <= 0 {
+		return
+	}
+	c.authMutex.Lock()
+	defer c.authMutex.Unlock()
+	if c.operationPinned || (c.currentOperationID != nil && *c.currentOperationID > 0) {
+		return
+	}
+	id := operationID
+	c.currentOperationID = &id
+}
+
+// GetCurrentOperation returns the current operation ID, if set.
+func (c *Client) GetCurrentOperation() *int {
+	c.authMutex.RLock()
+	defer c.authMutex.RUnlock()
+	if c.currentOperationID == nil {
+		return nil
+	}
+	id := *c.currentOperationID
+	return &id
+}
+
+// CurrentOperationID returns the client's current/pinned operation ID. If the
+// client does not know it yet (for example, an API-token client that has not
+// called GetMe), it queries whoami once to discover the account's operation.
+// It never switches operations and returns ErrNoCurrentOperation when no
+// operation can be resolved.
+func (c *Client) CurrentOperationID(ctx context.Context) (int, error) {
+	return c.resolveCurrentOperationID(ctx)
+}
+
+// RequireOperationID resolves the current/pinned operation and validates an
+// optional caller-supplied operation ID against it. A requested value of 0
+// defaults to the current operation. Any nonzero value that does not match the
+// pinned/current operation is rejected with ErrPermissionDenied.
+func (c *Client) RequireOperationID(ctx context.Context, requested int) (int, error) {
+	current, err := c.resolveCurrentOperationID(ctx)
+	if err != nil {
+		return 0, WrapError("RequireOperationID", err, "failed to resolve current operation")
+	}
+	if requested != 0 {
+		if requested < 0 || requested != current {
+			return 0, WrapError("RequireOperationID", ErrPermissionDenied,
+				fmt.Sprintf("operation_id %d does not match the pinned/current operation %d; cross-operation access is not allowed", requested, current))
+		}
+	}
+	return current, nil
+}
+
+// resolveCurrentOperationID returns the client's current operation ID. If the
+// client does not know it yet (for example, an API-token client that has not
+// called GetMe), it queries whoami once to discover the account's current
+// operation. It never switches operations.
+func (c *Client) resolveCurrentOperationID(ctx context.Context) (int, error) {
+	if current := c.GetCurrentOperation(); current != nil && *current > 0 {
+		return *current, nil
+	}
+	me, err := c.GetMe(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if me.CurrentOperation == nil || me.CurrentOperation.ID <= 0 {
+		return 0, WrapError("resolveCurrentOperationID", ErrNoCurrentOperation,
+			"authenticated user has no current operation; select or pin an operation before accessing operation data")
+	}
+	return me.CurrentOperation.ID, nil
+}
+
+// executeQuery executes a GraphQL query with authentication.
+func (c *Client) executeQuery(ctx context.Context, query interface{}, variables map[string]interface{}) error {
+	if !c.IsAuthenticated() {
+		return ErrNotAuthenticated
+	}
+
+	// Create a client with authentication headers
+	client := c.getAuthenticatedClient()
+
+	// Execute query
+	return client.Query(ctx, query, variables)
+}
+
+// executeMutation executes a GraphQL mutation with authentication.
+func (c *Client) executeMutation(ctx context.Context, mutation interface{}, variables map[string]interface{}) error {
+	if !c.IsAuthenticated() {
+		return ErrNotAuthenticated
+	}
+
+	// Create a client with authentication headers
+	client := c.getAuthenticatedClient()
+
+	// Execute mutation
+	return client.Mutate(ctx, mutation, variables)
+}
+
+// ExecuteRawGraphQL executes a raw GraphQL query and returns the raw JSON response.
+// This is used for GraphQL introspection queries and other cases that don't fit typed structures.
+func (c *Client) ExecuteRawGraphQL(ctx context.Context, query string, variables map[string]interface{}) (map[string]interface{}, error) {
+	if !c.IsAuthenticated() {
+		return nil, ErrNotAuthenticated
+	}
+
+	// Construct GraphQL endpoint URL
+	cfg := c.configSnapshot()
+	scheme := "https"
+	if !cfg.SSL {
+		scheme = "http"
+	}
+	url := fmt.Sprintf("%s://%s/graphql/", scheme, stripScheme(cfg.ServerURL))
+
+	// Build GraphQL request
+	requestBody := map[string]interface{}{
+		"query": query,
+	}
+	if variables != nil {
+		requestBody["variables"] = variables
+	}
+
+	// Marshal request
+	reqBytes, err := json.Marshal(requestBody)
+	if err != nil {
+		return nil, WrapError("ExecuteRawGraphQL", err, "failed to marshal request")
+	}
+
+	// Create HTTP request
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(reqBytes))
+	if err != nil {
+		return nil, WrapError("ExecuteRawGraphQL", err, "failed to create request")
+	}
+
+	// Set headers
+	req.Header.Set("Content-Type", "application/json")
+	for key, value := range c.getAuthHeaders() {
+		req.Header.Set(key, value)
+	}
+
+	// Execute request
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, WrapError("ExecuteRawGraphQL", err, "failed to execute request")
+	}
+	defer resp.Body.Close() //nolint:errcheck // Response body close error not critical
+
+	// Read response
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, WrapError("ExecuteRawGraphQL", err, "failed to read response")
+	}
+
+	// Check status code
+	if resp.StatusCode >= 400 {
+		return nil, restStatusError("ExecuteRawGraphQL", resp.StatusCode, respBytes)
+	}
+
+	// Unmarshal response
+	var result map[string]interface{}
+	if err := json.Unmarshal(respBytes, &result); err != nil {
+		return nil, WrapError("ExecuteRawGraphQL", err,
+			fmt.Sprintf("failed to unmarshal response: %s", string(respBytes)))
+	}
+
+	// Check for GraphQL errors
+	if errors, ok := result["errors"].([]interface{}); ok && len(errors) > 0 {
+		errMsg := "GraphQL errors occurred"
+		if firstErr, ok := errors[0].(map[string]interface{}); ok {
+			if msg, ok := firstErr["message"].(string); ok {
+				errMsg = msg
+			}
+		}
+		return nil, WrapError("ExecuteRawGraphQL", fmt.Errorf("%s", errMsg), "query failed")
+	}
+
+	// Return just the "data" envelope contents so callers can access
+	// top-level query/mutation keys directly (e.g. result["myMutation"]).
+	if data, ok := result["data"].(map[string]interface{}); ok {
+		return data, nil
+	}
+
+	return result, nil
+}
+
+// getAuthenticatedClient returns a GraphQL client with authentication headers.
+func (c *Client) getAuthenticatedClient() *graphql.Client {
+	headers := c.getAuthHeaders()
+
+	return c.graphqlClient.WithRequestModifier(func(req *http.Request) {
+		for key, value := range headers {
+			req.Header.Set(key, value)
+		}
+	})
+}
+
+// AuthHeaders returns Mythic 4 Bearer headers. The legacy apitoken header
+// is no longer accepted by Mythic 4.
+func AuthHeaders(apiToken, accessToken string) map[string]string {
+	headers := make(map[string]string)
+	token := accessToken
+	if token == "" {
+		token = apiToken
+	}
+	if token != "" {
+		headers["Authorization"] = "Bearer " + token
+	}
+	return headers
+}
+
+// WebhookEndpoint strips the Mythic 3 /api/v1.4 prefix. Mythic 4 mounts
+// actions at the server root.
+func WebhookEndpoint(endpoint string) string {
+	endpoint = strings.TrimPrefix(endpoint, "/")
+	endpoint = strings.TrimPrefix(endpoint, "api/v1.4/")
+	return strings.TrimPrefix(endpoint, "/")
+}
+
+// getAuthHeaders returns the authentication headers for API requests.
+func (c *Client) getAuthHeaders() map[string]string {
+	cfg := c.configSnapshot()
+	return AuthHeaders(cfg.APIToken, cfg.AccessToken)
+}
+
+func (c *Client) directDownloadURL(id string) string {
+	cfg := c.configSnapshot()
+	scheme := "https"
+	if !cfg.SSL {
+		scheme = "http"
+	}
+	return fmt.Sprintf("%s://%s/direct/download/%s", scheme, stripScheme(cfg.ServerURL), id)
+}
+
+// executeRESTWebhook executes a REST API webhook call with authentication.
+func (c *Client) executeRESTWebhook(ctx context.Context, endpoint string, requestData interface{}, response interface{}) error {
+	if !c.IsAuthenticated() {
+		return ErrNotAuthenticated
+	}
+
+	// Construct full URL
+	cfg := c.configSnapshot()
+	scheme := "https"
+	if !cfg.SSL {
+		scheme = "http"
+	}
+	url := fmt.Sprintf("%s://%s/%s", scheme, stripScheme(cfg.ServerURL), WebhookEndpoint(endpoint))
+
+	// Marshal request data
+	reqBytes, err := json.Marshal(requestData)
+	if err != nil {
+		return WrapError("executeRESTWebhook", err, "failed to marshal request data")
+	}
+
+	// Create request
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(reqBytes))
+	if err != nil {
+		return WrapError("executeRESTWebhook", err, "failed to create request")
+	}
+
+	// Set headers
+	req.Header.Set("Content-Type", "application/json")
+	for key, value := range c.getAuthHeaders() {
+		req.Header.Set(key, value)
+	}
+
+	// Execute request
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return WrapError("executeRESTWebhook", err, "failed to execute request")
+	}
+	defer resp.Body.Close() //nolint:errcheck // Response body close error not critical
+
+	// Read response
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return WrapError("executeRESTWebhook", err, "failed to read response")
+	}
+
+	// Check status code
+	if resp.StatusCode >= 400 {
+		return restStatusError("executeRESTWebhook", resp.StatusCode, respBytes)
+	}
+
+	// Unmarshal response
+	if err := json.Unmarshal(respBytes, response); err != nil {
+		return WrapError("executeRESTWebhook", err, fmt.Sprintf("failed to unmarshal response: %s", string(respBytes)))
+	}
+
+	return nil
+}
+
+// restStatusError turns Mythic 4 REST error payloads (including
+// missing_scope responses) into a descriptive message while keeping the
+// authentication-failed classification expected by callers.
+func restStatusError(op string, status int, body []byte) error {
+	var detail struct {
+		Error         string   `json:"error"`
+		Message       string   `json:"message"`
+		RequiredScope string   `json:"required_scope"`
+		GrantedScopes []string `json:"granted_scopes"`
+	}
+	msg := strings.TrimSpace(string(body))
+	if json.Unmarshal(body, &detail) == nil {
+		switch {
+		case detail.Message != "":
+			msg = detail.Message
+		case detail.Error != "":
+			msg = detail.Error
+		}
+		if detail.RequiredScope != "" {
+			msg = fmt.Sprintf("%s (required scope: %s, granted: %v)", msg, detail.RequiredScope, detail.GrantedScopes)
+		}
+	}
+	return WrapError(op, ErrAuthenticationFailed, fmt.Sprintf("request failed with status %d: %s", status, msg))
+}
+
+// stripScheme removes http:// or https:// from a URL if present.
+func stripScheme(url string) string {
+	if len(url) > 8 && url[:8] == "https://" {
+		return url[8:]
+	}
+	if len(url) > 7 && url[:7] == "http://" {
+		return url[7:]
+	}
+	return url
+}
+
+// parseJSON parses JSON data into the provided interface.
+func parseJSON(data []byte, v interface{}) error {
+	return json.Unmarshal(data, v)
+}
+
+// getSubscriptionClient returns or creates a WebSocket subscription client.
+// The subscription client is lazily initialized on first subscription request.
+func (c *Client) getSubscriptionClient() *graphql.SubscriptionClient {
+	c.subscriptionMutex.Lock()
+	defer c.subscriptionMutex.Unlock()
+
+	// Return existing client if already initialized and running
+	if c.subscriptionClient != nil {
+		return c.subscriptionClient
+	}
+
+	// Construct WebSocket URL
+	cfg := c.configSnapshot()
+	scheme := "wss"
+	if !cfg.SSL {
+		scheme = "ws"
+	}
+	wsURL := fmt.Sprintf("%s://%s/graphql/", scheme, stripScheme(cfg.ServerURL))
+
+	// Get authentication headers for connection parameters
+	authHeaders := c.getAuthHeaders()
+
+	// Create subscription client with authentication and configuration
+	client := graphql.NewSubscriptionClient(wsURL).
+		WithConnectionParams(map[string]interface{}{
+			"headers": authHeaders,
+		}).
+		WithProtocol(graphql.GraphQLWS). // Use modern graphql-transport-ws protocol
+		WithTimeout(cfg.Timeout).
+		WithLog(func(args ...interface{}) {
+			// TODO: Add optional logging callback via config
+		})
+
+	// Apply TLS configuration if needed
+	if cfg.SkipTLSVerify {
+		client = client.WithWebSocketOptions(graphql.WebsocketOptions{
+			HTTPClient: &http.Client{
+				Transport: &http.Transport{
+					TLSClientConfig: &tls.Config{
+						InsecureSkipVerify: true,
+					},
+				},
+			},
+		})
+	}
+
+	// Set error handler
+	client = client.OnError(func(sc *graphql.SubscriptionClient, err error) error {
+		// Log error but allow reconnection
+		return nil
+	})
+
+	c.subscriptionClient = client
+
+	// Start the subscription client in background
+	go func() {
+		// Error is handled by OnError handler above
+		_ = c.subscriptionClient.Run() //nolint:errcheck // Error handled by OnError callback
+	}()
+
+	return c.subscriptionClient
+}

@@ -13,7 +13,7 @@ func (s *Server) registerAttackTools() {
 	// mythic_get_attack_techniques - List all MITRE ATT&CK techniques
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_attack_techniques",
-		Description: "Get a list of all MITRE ATT&CK techniques available in Mythic",
+		Description: "Get a list of MITRE ATT&CK technique definitions available on the Mythic server (global metadata, not operation data)",
 	}, s.handleGetAttackTechniques)
 
 	// mythic_get_attack_technique_by_id - Get technique by ID
@@ -39,12 +39,6 @@ func (s *Server) registerAttackTools() {
 		Name:        "mythic_get_attack_by_command",
 		Description: "Get MITRE ATT&CK techniques associated with a specific command",
 	}, s.handleGetAttackByCommand)
-
-	// mythic_get_attacks_by_operation - Get all techniques used in operation
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_get_attacks_by_operation",
-		Description: "Get all MITRE ATT&CK techniques used in an operation",
-	}, s.handleGetAttacksByOperation)
 }
 
 // Tool argument types for attack tools
@@ -65,10 +59,6 @@ type getAttackByTaskArgs struct {
 
 type getAttackByCommandArgs struct {
 	CommandID int `json:"command_id" jsonschema:"Internal ID of the command"`
-}
-
-type getAttacksByOperationArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"ID of the operation"`
 }
 
 // Tool handlers
@@ -145,6 +135,9 @@ func (s *Server) handleGetAttackByTask(ctx context.Context, req *mcp.CallToolReq
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	if err := s.validateTaskOperation(task); err != nil {
+		return nil, nil, err
+	}
 
 	attackTasks, err := s.mythicClient.GetAttackByTask(ctx, task.ID)
 	if err != nil {
@@ -186,37 +179,4 @@ func (s *Server) handleGetAttackByCommand(ctx context.Context, req *mcp.CallTool
 			},
 		},
 	}, wrapList(attackCommands), nil
-}
-
-// handleGetAttacksByOperation retrieves all techniques used in an operation
-func (s *Server) handleGetAttacksByOperation(ctx context.Context, req *mcp.CallToolRequest, args getAttacksByOperationArgs) (*mcp.CallToolResult, any, error) {
-	techniques, err := s.mythicClient.GetAttacksByOperation(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	data, err := json.MarshalIndent(techniques, "", "  ")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Build summary by tactic
-	tacticMap := make(map[string]int)
-	for _, technique := range techniques {
-		tacticMap[technique.Tactic]++
-	}
-
-	summary := fmt.Sprintf("MITRE ATT&CK techniques used in operation %d (%d total):\n\n", args.OperationID, len(techniques))
-	summary += "Coverage by tactic:\n"
-	for tactic, count := range tacticMap {
-		summary += fmt.Sprintf("  - %s: %d technique(s)\n", tactic, count)
-	}
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{
-				Text: fmt.Sprintf("%s\nFull details:\n\n%s", summary, string(data)),
-			},
-		},
-	}, wrapList(techniques), nil
 }

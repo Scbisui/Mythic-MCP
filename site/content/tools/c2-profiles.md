@@ -1,6 +1,6 @@
 # C2 Profiles
 
-C2 profile lifecycle — start/stop listeners, IOCs, sample messages, configuration.
+C2 profile definitions, instances, IOCs, sample messages, and configuration discovery.
 
 !!! info "Auto-generated"
     This page is **generated from source code** by the schema extractor.
@@ -11,7 +11,7 @@ C2 profile lifecycle — start/stop listeners, IOCs, sample messages, configurat
 
 ## `mythic_get_c2_profiles`
 
-List all installed C2 communication profiles (e.g. http, httpx, smb, tcp). Each profile acts as a listener/handler for agent callbacks. IMPORTANT: A C2 profile must be STARTED (running=true) before payloads using it can callback. Not all agents support all C2 profiles — check the 'supported_agents' field. Typical workflow: 1) list profiles, 2) start the profile, 3) get profile parameters, 4) create payload with those parameters.
+List all installed global C2 communication profile definitions (e.g. http, httpx, smb, tcp). C2 profile definitions are server-wide metadata, not operation-owned data. Each profile describes a listener/handler type for agent callbacks; running state is global across operations. Not all agents support all C2 profiles — check the 'supported_agents' field.
 
 _No parameters._
 
@@ -20,7 +20,7 @@ _No parameters._
 
 ## `mythic_get_c2_profile`
 
-Get details of a specific C2 profile by ID, including its current configuration parameter values (callback_host, callback_port, etc.) and whether it is currently running.
+Get details of a specific global C2 profile definition by ID, including its configuration parameter definitions and global running state. C2 profile definitions are shared server-wide metadata.
 
 ### Parameters
 
@@ -34,16 +34,15 @@ Get details of a specific C2 profile by ID, including its current configuration 
 
 ## `mythic_create_c2_instance`
 
-Create a named C2 profile configuration instance. Note: most users do NOT need this — C2 profiles are already installed and just need to be STARTED with mythic_start_c2_profile. Only use this to create additional named configurations of an existing profile.
+Create a named C2 profile configuration instance scoped to the server's pinned operation. Mythic binds the instance to the operation claim in the authenticated token; the server verifies the persisted rows belong to the pinned operation and fails closed otherwise. Note: most users do NOT need this — C2 profiles are already installed. Only use this to create additional named configurations of an existing profile within this operation.
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `name` | `string` | :material-check-bold:{ title="Required" } **required** | Name for the C2 profile instance |
-| `description` | `string` | _optional_ | Description of the C2 instance |
-| `parameters` | `map[string]any` | _optional_ | C2 profile parameters configuration (key-value pairs) |
-| `operation_id` | `int` | _optional_ | Operation ID for the C2 instance |
+| `c2profile_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the C2 profile to create an instance of |
+| `instance_name` | `string` | :material-check-bold:{ title="Required" } **required** | Name for this C2 profile instance |
+| `c2_instance` | `string` | :material-check-bold:{ title="Required" } **required** | JSON string of the instance configuration |
 
 
 ---
@@ -51,56 +50,15 @@ Create a named C2 profile configuration instance. Note: most users do NOT need t
 
 ## `mythic_import_c2_instance`
 
-Import a C2 profile instance from configuration JSON
+Import a C2 profile instance from configuration JSON scoped to the server's pinned operation. Mythic binds the instance to the operation claim in the authenticated token; the server verifies the persisted rows belong to the pinned operation and fails closed otherwise.
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `name` | `string` | :material-check-bold:{ title="Required" } **required** | Name for the imported C2 instance |
-| `config` | `string` | :material-check-bold:{ title="Required" } **required** | JSON configuration data to import |
-
-
----
-
-
-## `mythic_start_c2_profile`
-
-Start a C2 profile, which begins listening for agent callbacks. This is REQUIRED before deploying any payload — without a running C2 profile, agents cannot call back. Use mythic_get_c2_profiles first to find the profile ID and check if it is already running.
-
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `profile_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the C2 profile to start |
-
-
----
-
-
-## `mythic_stop_c2_profile`
-
-Stop a running C2 profile listener. WARNING: This will prevent any agents using this profile from calling back.
-
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `profile_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the C2 profile to stop |
-
-
----
-
-
-## `mythic_get_c2_profile_output`
-
-Get the stdout/stderr output from a C2 profile instance
-
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `profile_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the C2 profile |
+| `c2profile_name` | `string` | :material-check-bold:{ title="Required" } **required** | Name of the C2 profile type (e.g. http, httpx) |
+| `instance_name` | `string` | :material-check-bold:{ title="Required" } **required** | Name for this imported C2 instance |
+| `c2_instance` | `string` | :material-check-bold:{ title="Required" } **required** | JSON string of the instance configuration |
 
 
 ---
@@ -108,7 +66,7 @@ Get the stdout/stderr output from a C2 profile instance
 
 ## `mythic_c2_host_file`
 
-Host a file on a C2 profile for agent download
+Host a file on a C2 profile for agent download. Requires the C2 profile ID (from mythic_get_c2_profiles), the file UUID, and the URL path where the file will be served.
 
 ### Parameters
 
@@ -116,6 +74,7 @@ Host a file on a C2 profile for agent download
 |-----------|------|----------|-------------|
 | `profile_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the C2 profile |
 | `file_uuid` | `string` | :material-check-bold:{ title="Required" } **required** | UUID of the file to host |
+| `host_url` | `string` | :material-check-bold:{ title="Required" } **required** | URL path where the file will be hosted (e.g. /download/file.exe) |
 
 
 ---
@@ -130,7 +89,6 @@ Get a sample C2 message for a specific message type
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `profile_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the C2 profile |
-| `message_type` | `string` | :material-check-bold:{ title="Required" } **required** | Type of message (e.g. |
 
 
 ---

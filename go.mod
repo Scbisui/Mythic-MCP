@@ -20,3 +20,5 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	nhooyr.io/websocket v1.8.7 // indirect
 )
+
+replace github.com/nbaertsch/mythic-sdk-go => ./third_party/mythic-sdk-go

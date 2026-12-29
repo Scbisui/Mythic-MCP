@@ -13,13 +13,13 @@ func (s *Server) registerCommandsTools() {
 	// mythic_get_commands - List all commands
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_commands",
-		Description: "Get a list of all commands available in Mythic",
+		Description: "Get a list of commands available on the Mythic server (global command metadata)",
 	}, s.handleGetCommands)
 
 	// mythic_get_command_parameters - Get all command parameters
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_command_parameters",
-		Description: "Get a list of all command parameters across all commands",
+		Description: "Get a list of all command parameters across all commands on the Mythic server (global command metadata)",
 	}, s.handleGetCommandParameters)
 
 	// mythic_get_command_with_parameters - Get command with parameters

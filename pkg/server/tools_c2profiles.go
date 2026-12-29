@@ -14,53 +14,34 @@ func (s *Server) registerC2ProfilesTools() {
 	// mythic_get_c2_profiles - List all C2 profiles
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_get_c2_profiles",
-		Description: "List all installed C2 communication profiles (e.g. http, httpx, smb, tcp). " +
-			"Each profile acts as a listener/handler for agent callbacks. " +
-			"IMPORTANT: A C2 profile must be STARTED (running=true) before payloads using it can callback. " +
-			"Not all agents support all C2 profiles — check the 'supported_agents' field. " +
-			"Typical workflow: 1) list profiles, 2) start the profile, 3) get profile parameters, 4) create payload with those parameters.",
+		Description: "List all installed global C2 communication profile definitions (e.g. http, httpx, smb, tcp). " +
+			"C2 profile definitions are server-wide metadata, not operation-owned data. " +
+			"Each profile describes a listener/handler type for agent callbacks; running state is global across operations. " +
+			"Not all agents support all C2 profiles — check the 'supported_agents' field.",
 	}, s.handleGetC2Profiles)
 
 	// mythic_get_c2_profile - Get specific C2 profile with configuration
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_get_c2_profile",
-		Description: "Get details of a specific C2 profile by ID, including its current configuration " +
-			"parameter values (callback_host, callback_port, etc.) and whether it is currently running.",
+		Description: "Get details of a specific global C2 profile definition by ID, including its configuration " +
+			"parameter definitions and global running state. C2 profile definitions are shared server-wide metadata.",
 	}, s.handleGetC2Profile)
 
 	// mythic_create_c2_instance - Create a C2 profile instance
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_create_c2_instance",
-		Description: "Create a named C2 profile configuration instance. Note: most users do NOT need this — " +
-			"C2 profiles are already installed and just need to be STARTED with mythic_start_c2_profile. " +
-			"Only use this to create additional named configurations of an existing profile.",
+		Description: "Create a named C2 profile configuration instance scoped to the server's pinned operation. " +
+			"Mythic binds the instance to the operation claim in the authenticated token; the server verifies the persisted rows belong to the pinned operation and fails closed otherwise. " +
+			"Note: most users do NOT need this — C2 profiles are already installed. " +
+			"Only use this to create additional named configurations of an existing profile within this operation.",
 	}, s.handleCreateC2Instance)
 
 	// mythic_import_c2_instance - Import C2 instance configuration
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_import_c2_instance",
-		Description: "Import a C2 profile instance from configuration JSON",
+		Name: "mythic_import_c2_instance",
+		Description: "Import a C2 profile instance from configuration JSON scoped to the server's pinned operation. " +
+			"Mythic binds the instance to the operation claim in the authenticated token; the server verifies the persisted rows belong to the pinned operation and fails closed otherwise.",
 	}, s.handleImportC2Instance)
-
-	// mythic_start_c2_profile - Start a C2 profile (listener)
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name: "mythic_start_c2_profile",
-		Description: "Start a C2 profile, which begins listening for agent callbacks. " +
-			"This is REQUIRED before deploying any payload — without a running C2 profile, agents cannot call back. " +
-			"Use mythic_get_c2_profiles first to find the profile ID and check if it is already running.",
-	}, s.handleStartC2Profile)
-
-	// mythic_stop_c2_profile - Stop a C2 profile (listener)
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_stop_c2_profile",
-		Description: "Stop a running C2 profile listener. WARNING: This will prevent any agents using this profile from calling back.",
-	}, s.handleStopC2Profile)
-
-	// mythic_get_c2_profile_output - Get C2 profile output
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_get_c2_profile_output",
-		Description: "Get the stdout/stderr output from a C2 profile instance",
-	}, s.handleGetC2ProfileOutput)
 
 	// mythic_c2_host_file - Host a file on C2 profile
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -101,18 +82,6 @@ type importC2InstanceArgs struct {
 	C2ProfileName string `json:"c2profile_name" jsonschema:"Name of the C2 profile type (e.g. http, httpx)"`
 	InstanceName  string `json:"instance_name" jsonschema:"Name for this imported C2 instance"`
 	C2Instance    string `json:"c2_instance" jsonschema:"JSON string of the instance configuration"`
-}
-
-type startC2ProfileArgs struct {
-	ProfileID int `json:"profile_id" jsonschema:"ID of the C2 profile to start"`
-}
-
-type stopC2ProfileArgs struct {
-	ProfileID int `json:"profile_id" jsonschema:"ID of the C2 profile to stop"`
-}
-
-type getC2ProfileOutputArgs struct {
-	ProfileID int `json:"profile_id" jsonschema:"ID of the C2 profile"`
 }
 
 type c2HostFileArgs struct {
@@ -214,17 +183,17 @@ func (s *Server) handleCreateC2Instance(ctx context.Context, req *mcp.CallToolRe
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully created C2 instance '%s' for profile ID %d",
-						args.InstanceName, args.C2ProfileID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully created C2 instance '%s' for profile ID %d",
+					args.InstanceName, args.C2ProfileID),
 			},
-		}, map[string]interface{}{
-			"instance_name": args.InstanceName,
-			"c2profile_id":  args.C2ProfileID,
-			"success":       true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"instance_name": args.InstanceName,
+		"c2profile_id":  args.C2ProfileID,
+		"success":       true,
+	}, nil
 }
 
 // handleImportC2Instance imports a C2 instance from configuration
@@ -241,78 +210,17 @@ func (s *Server) handleImportC2Instance(ctx context.Context, req *mcp.CallToolRe
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully imported C2 instance '%s' for profile '%s'",
-						args.InstanceName, args.C2ProfileName),
-				},
-			},
-		}, map[string]interface{}{
-			"instance_name":  args.InstanceName,
-			"c2profile_name": args.C2ProfileName,
-			"success":        true,
-		}, nil
-}
-
-// handleStartC2Profile starts a C2 profile
-func (s *Server) handleStartC2Profile(ctx context.Context, req *mcp.CallToolRequest, args startC2ProfileArgs) (*mcp.CallToolResult, any, error) {
-	err := s.mythicClient.StartStopProfile(ctx, args.ProfileID, true)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully started C2 profile %d", args.ProfileID),
-				},
-			},
-		}, map[string]interface{}{
-			"profile_id": args.ProfileID,
-			"action":     "start",
-			"success":    true,
-		}, nil
-}
-
-// handleStopC2Profile stops a C2 profile
-func (s *Server) handleStopC2Profile(ctx context.Context, req *mcp.CallToolRequest, args stopC2ProfileArgs) (*mcp.CallToolResult, any, error) {
-	err := s.mythicClient.StartStopProfile(ctx, args.ProfileID, false)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully stopped C2 profile %d", args.ProfileID),
-				},
-			},
-		}, map[string]interface{}{
-			"profile_id": args.ProfileID,
-			"action":     "stop",
-			"success":    true,
-		}, nil
-}
-
-// handleGetC2ProfileOutput retrieves C2 profile output
-func (s *Server) handleGetC2ProfileOutput(ctx context.Context, req *mcp.CallToolRequest, args getC2ProfileOutputArgs) (*mcp.CallToolResult, any, error) {
-	output, err := s.mythicClient.GetProfileOutput(ctx, args.ProfileID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	data, err := json.MarshalIndent(output, "", "  ")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &mcp.CallToolResult{
 		Content: []mcp.Content{
 			&mcp.TextContent{
-				Text: fmt.Sprintf("Output for C2 profile %d:\n\n%s", args.ProfileID, string(data)),
+				Text: fmt.Sprintf("Successfully imported C2 instance '%s' for profile '%s'",
+					args.InstanceName, args.C2ProfileName),
 			},
 		},
-	}, output, nil
+	}, map[string]interface{}{
+		"instance_name":  args.InstanceName,
+		"c2profile_name": args.C2ProfileName,
+		"success":        true,
+	}, nil
 }
 
 // handleC2HostFile hosts a file on a C2 profile
@@ -323,17 +231,17 @@ func (s *Server) handleC2HostFile(ctx context.Context, req *mcp.CallToolRequest,
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully hosted file %s on C2 profile %d at %s", args.FileUUID, args.ProfileID, args.HostURL),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully hosted file %s on C2 profile %d at %s", args.FileUUID, args.ProfileID, args.HostURL),
 			},
-		}, map[string]interface{}{
-			"profile_id": args.ProfileID,
-			"file_uuid":  args.FileUUID,
-			"host_url":   args.HostURL,
-			"success":    true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"profile_id": args.ProfileID,
+		"file_uuid":  args.FileUUID,
+		"host_url":   args.HostURL,
+		"success":    true,
+	}, nil
 }
 
 // handleC2SampleMessage retrieves a sample C2 message

@@ -222,7 +222,7 @@ type getResponseArgs struct {
 }
 
 type getLatestResponsesArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"ID of the operation"`
+	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted."`
 	Limit       int `json:"limit,omitempty" jsonschema:"Maximum number of responses to return (default 50)"`
 }
 
@@ -508,6 +508,9 @@ func (s *Server) handleGetTask(ctx context.Context, req *mcp.CallToolRequest, ar
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	if err := s.validateTaskOperation(task); err != nil {
+		return nil, nil, err
+	}
 
 	data, err := json.MarshalIndent(task, "", "  ")
 	if err != nil {
@@ -532,15 +535,15 @@ func (s *Server) handleUpdateTask(ctx context.Context, req *mcp.CallToolRequest,
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully updated task %d", args.TaskID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully updated task %d", args.TaskID),
 			},
-		}, map[string]interface{}{
-			"task_id": args.TaskID,
-			"success": true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"task_id": args.TaskID,
+		"success": true,
+	}, nil
 }
 
 // handleGetCallbackTasks retrieves tasks for a callback
@@ -616,6 +619,9 @@ func (s *Server) handleWaitForTask(ctx context.Context, req *mcp.CallToolRequest
 	task, err := s.mythicClient.GetTask(ctx, args.TaskID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if err := s.validateTaskOperation(task); err != nil {
+		return nil, nil, err
 	}
 
 	data, err := json.MarshalIndent(task, "", "  ")
@@ -720,27 +726,31 @@ func (s *Server) handleGetTaskArtifacts(ctx context.Context, req *mcp.CallToolRe
 
 // handleRequestOpsecBypass requests OPSEC bypass for a task
 func (s *Server) handleRequestOpsecBypass(ctx context.Context, req *mcp.CallToolRequest, args requestOpsecBypassArgs) (*mcp.CallToolResult, any, error) {
-	// Get task first to get its internal ID
+	// Get task first to validate it exists. Mythic's requestOpsecBypass action
+	// takes task_display_id, not the internal task.id.
 	task, err := s.mythicClient.GetTask(ctx, args.TaskID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	if err := s.validateTaskOperation(task); err != nil {
+		return nil, nil, err
+	}
 
-	err = s.mythicClient.RequestOpsecBypass(ctx, task.ID)
+	err = s.mythicClient.RequestOpsecBypass(ctx, task.DisplayID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully requested OPSEC bypass for task %d", args.TaskID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully requested OPSEC bypass for task %d", args.TaskID),
 			},
-		}, map[string]interface{}{
-			"task_id": args.TaskID,
-			"success": true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"task_id": args.TaskID,
+		"success": true,
+	}, nil
 }
 
 // handleAddMitreAttackToTask adds MITRE ATT&CK mapping to a task
@@ -751,17 +761,17 @@ func (s *Server) handleAddMitreAttackToTask(ctx context.Context, req *mcp.CallTo
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully added MITRE ATT&CK technique %s to task %d",
-						args.TechniqueID, args.TaskID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully added MITRE ATT&CK technique %s to task %d",
+					args.TechniqueID, args.TaskID),
 			},
-		}, map[string]interface{}{
-			"task_id":      args.TaskID,
-			"technique_id": args.TechniqueID,
-			"success":      true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"task_id":      args.TaskID,
+		"technique_id": args.TechniqueID,
+		"success":      true,
+	}, nil
 }
 
 // Tool handlers for response operations
@@ -772,6 +782,9 @@ func (s *Server) handleGetTaskResponses(ctx context.Context, req *mcp.CallToolRe
 	task, err := s.mythicClient.GetTask(ctx, args.TaskID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if err := s.validateTaskOperation(task); err != nil {
+		return nil, nil, err
 	}
 
 	responses, err := s.mythicClient.GetResponsesByTask(ctx, task.ID)
@@ -805,6 +818,9 @@ func (s *Server) handleGetCallbackResponses(ctx context.Context, req *mcp.CallTo
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if err := s.validateCallbackOperation(callback); err != nil {
+		return nil, nil, err
 	}
 
 	responses, err := s.mythicClient.GetResponsesByCallback(ctx, callback.ID, limit)
@@ -851,12 +867,17 @@ func (s *Server) handleGetResponse(ctx context.Context, req *mcp.CallToolRequest
 
 // handleGetLatestResponses retrieves latest responses for an operation
 func (s *Server) handleGetLatestResponses(ctx context.Context, req *mcp.CallToolRequest, args getLatestResponsesArgs) (*mcp.CallToolResult, any, error) {
+	operationID, err := s.requireOperationID(ctx, args.OperationID)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+
 	limit := args.Limit
 	if limit == 0 {
 		limit = 50
 	}
 
-	responses, err := s.mythicClient.GetLatestResponses(ctx, args.OperationID, limit)
+	responses, err := s.mythicClient.GetLatestResponses(ctx, operationID, limit)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -870,7 +891,7 @@ func (s *Server) handleGetLatestResponses(ctx context.Context, req *mcp.CallTool
 		Content: []mcp.Content{
 			&mcp.TextContent{
 				Text: fmt.Sprintf("Latest responses for operation %d (%d total, limit %d):\n\n%s",
-					args.OperationID, len(responses), limit, string(data)),
+					operationID, len(responses), limit, string(data)),
 			},
 		},
 	}, wrapList(responses), nil
@@ -878,13 +899,18 @@ func (s *Server) handleGetLatestResponses(ctx context.Context, req *mcp.CallTool
 
 // handleSearchResponses searches response text
 func (s *Server) handleSearchResponses(ctx context.Context, req *mcp.CallToolRequest, args searchResponsesArgs) (*mcp.CallToolResult, any, error) {
+	operationID, err := s.requireOperationID(ctx, 0)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
 	limit := args.Limit
 	if limit == 0 {
 		limit = 50
 	}
 
 	searchReq := &types.ResponseSearchRequest{
-		Query: args.SearchTerm,
+		Query:       args.SearchTerm,
+		OperationID: &operationID,
 	}
 
 	responses, err := s.mythicClient.SearchResponses(ctx, searchReq)
@@ -918,6 +944,9 @@ func (s *Server) handleGetResponseStatistics(ctx context.Context, req *mcp.CallT
 	task, err := s.mythicClient.GetTask(ctx, args.TaskID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if err := s.validateTaskOperation(task); err != nil {
+		return nil, nil, err
 	}
 
 	stats, err := s.mythicClient.GetResponseStatistics(ctx, task.ID)

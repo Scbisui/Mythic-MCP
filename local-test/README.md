@@ -1,6 +1,6 @@
 # Local test harness (safe)
 
-This folder is a **local development harness** for running the Mythic MCP server in a container and exposing its stdio-based MCP transport over a TCP port for simple host-side smoke testing.
+This folder is a **local development harness** for running the Mythic MCP server in a container and calling it over its MCP Streamable HTTP endpoint.
 
 ## Important note
 
@@ -9,8 +9,9 @@ I can’t help you with instructions or automation to deploy Mythic as a C2 fram
 What this harness *does* provide:
 
 - A container image for the MCP server
-- A TCP bridge (`socat`) so you can reach the MCP server from outside the container/VM
-- A tiny smoke test client to validate the MCP handshake + `tools/list`
+- A Streamable HTTP MCP endpoint at `http://127.0.0.1:3333/mcp` (served by `docker compose`)
+- A dependency-free manual JSON tool-call client (`scripts/call_mcp_tool.py`)
+- A legacy tiny smoke test client (`scripts/smoke_test_mcp_tcp.py`) for the older TCP newline-JSON bridge
 
 ## Prereqs
 
@@ -33,17 +34,66 @@ From this directory:
 
 - `docker compose up --build -d`
 
-The MCP server will be bridged on:
+The MCP server now serves Streamable HTTP on:
 
-- `127.0.0.1:3333` (from the VM)
+- `http://127.0.0.1:3333/mcp` (health check: `http://127.0.0.1:3333/healthz`)
 
 If you need host->VM access, ensure your Hyper-V networking/port-forwarding allows reaching TCP 3333 on the VM.
 
-## Smoke test
+## Manual JSON tool call
 
-On the VM (or from the Hyper-V host if it can reach the VM’s 3333/TCP):
+`scripts/call_mcp_tool.py` is a dependency-free Python 3.9+ script that performs the MCP handshake and calls one tool, printing pretty-printed pure JSON to stdout. Diagnostics and errors go to stderr, and the script exits with code 1 on failure (including JSON-RPC errors and tool results with `isError: true`).
 
-- `python .\scripts\smoke_test_mcp_tcp.py --host 127.0.0.1 --port 3333`
+### HTTP (default)
+
+```bash
+# List callbacks
+python3 scripts/call_mcp_tool.py --tool mythic_get_all_callbacks
+
+# Get task output and decode base64 response_text fields
+python3 scripts/call_mcp_tool.py --tool mythic_get_task_output \
+  --args '{"task_id": 123}' --decode-response-text
+
+# Read arguments from a file or stdin
+python3 scripts/call_mcp_tool.py --tool mythic_get_task_output --args-file task.json
+echo '{"task_id": 123}' | python3 scripts/call_mcp_tool.py \
+  --tool mythic_get_task_output --args-file -
+
+# Print the full MCP result (content + structuredContent etc.)
+python3 scripts/call_mcp_tool.py --tool mythic_get_all_callbacks --full-result
+```
+
+Defaults:
+
+- `--url http://127.0.0.1:3333/mcp` (if the URL path is empty or `/`, `/mcp` is appended)
+- `--args '{}'`
+- `--timeout 120`
+- `--protocol-version 2024-11-05`
+
+By default the script prints `result.structuredContent` when present (otherwise the full `result` object). `--decode-response-text` recursively decodes base64/UTF-8 `response_text` fields (including MIME line-wrapped base64 with newlines) into sibling `response_text_decoded` fields while preserving the original base64 value.
+
+### stdio
+
+Run from the repository root (where `go.mod` lives), or pass a built binary path via `--command`:
+
+```bash
+python3 local-test/scripts/call_mcp_tool.py --transport stdio \
+  --command "go run ./cmd/mythic-mcp" \
+  --tool mythic_get_all_callbacks
+```
+
+The script spawns the command (parsed with `shlex.split`) with `MCP_TRANSPORT=stdio` while preserving all other environment variables. Server logs go to inherited stderr so stdout stays clean for JSON.
+
+### Auth and environment
+
+Auth and Mythic connection settings are configured on the MCP server side via environment variables (`MYTHIC_URL`, `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`, and optional `MYTHIC_EXPECTED_OPERATION`); they are never hardcoded in the script or passed on the command line.
+
+- HTTP: set them in `local-test/.env` for `docker compose`.
+- stdio: export them in your shell before running the script; the spawned server inherits the environment. The script never prints environment variables or secrets.
+
+## Legacy smoke test
+
+`scripts/smoke_test_mcp_tcp.py` targets the legacy newline-JSON TCP bridge and is not used by the current HTTP compose setup; prefer `scripts/call_mcp_tool.py` above.
 
 ## Stop
 

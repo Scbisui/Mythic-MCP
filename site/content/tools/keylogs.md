@@ -1,6 +1,6 @@
 # Keylogs
 
-Keylogger data retrieval by operation or callback.
+Keylogger data retrieval by callback.
 
 !!! info "Auto-generated"
     This page is **generated from source code** by the schema extractor.
@@ -11,36 +11,22 @@ Keylogger data retrieval by operation or callback.
 
 ## `mythic_get_keylogs`
 
-Get all keylogger data captured across all operations
+Get all keylogger data captured in the server's pinned operation
 
 _No parameters._
 
 ---
 
 
-## `mythic_get_keylogs_by_operation`
-
-Get all keylogger data captured in a specific operation
-
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `operation_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the operation |
-
-
----
-
-
 ## `mythic_get_keylogs_by_callback`
 
-Get all keylogger data captured by a specific callback
+Get all keylogger data captured by a specific callback in the server's pinned operation
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the callback |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI, not the internal database id) |
 
 
 ---

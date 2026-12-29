@@ -11,7 +11,7 @@ Build, download, manage, and inspect agent payload binaries.
 
 ## `mythic_get_payloads`
 
-Get a list of all payloads in Mythic
+Get a list of all payloads in the server's pinned operation
 
 _No parameters._
 
@@ -20,7 +20,7 @@ _No parameters._
 
 ## `mythic_get_payload`
 
-Get details of a specific payload by UUID
+Get details of a specific payload in the server's pinned operation by UUID
 
 ### Parameters
 
@@ -56,7 +56,7 @@ Create/build a new payload
 | `os` | `string` | _optional_ | Operating system for the payload |
 | `selected_os` | `string` | _optional_ | Selected OS variant |
 | `commands` | `[]string` | _optional_ | List of command names to include |
-| `c2_profiles` | `[]map[string]any` | _optional_ | C2 profile configurations. Each entry is {\ |
+| `c2_profiles` | `[]map[string]any` | _optional_ | C2 profile configurations. Each entry is {"name": "<profile_name>", "parameters": {<key>: <value>}}. The profile must be STARTED (running) before the payload can callback. Use mythic_get_c2_profile_parameters to discover required parameters. Example: [{"name": "http", "parameters": {"callback_host": "http://ATTACKER_IP", "callback_port": 80}}] |
 | `build_parameters` | `map[string]any` | _optional_ | Build parameter key-value pairs |
 | `wrapper_payload` | `string` | _optional_ | UUID of payload to wrap |
 
@@ -145,7 +145,7 @@ Get list of payloads deployed on hosts in an operation
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the operation |
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
 
 
 ---

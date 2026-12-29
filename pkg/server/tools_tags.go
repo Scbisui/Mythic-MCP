@@ -14,14 +14,8 @@ func (s *Server) registerTagsTools() {
 	// mythic_get_tag_types - List all tag types
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_tag_types",
-		Description: "Get a list of all tag types (categories for tags)",
+		Description: "Get a list of all tag types (categories for tags) in the server's pinned operation",
 	}, s.handleGetTagTypes)
-
-	// mythic_get_tag_types_by_operation - Get tag types for operation
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_get_tag_types_by_operation",
-		Description: "Get tag types filtered by operation",
-	}, s.handleGetTagTypesByOperation)
 
 	// mythic_get_tag_type - Get specific tag type
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -38,7 +32,7 @@ func (s *Server) registerTagsTools() {
 	// mythic_update_tag_type - Update existing tag type
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_update_tag_type",
-		Description: "Update an existing tag type's properties",
+		Description: "Update an existing tag type's name, description, or color (use mythic_delete_tag_type to delete)",
 	}, s.handleUpdateTagType)
 
 	// mythic_delete_tag_type - Delete tag type
@@ -65,12 +59,6 @@ func (s *Server) registerTagsTools() {
 		Description: "Get all tags for a specific object",
 	}, s.handleGetTags)
 
-	// mythic_get_tags_by_operation - Get tags in operation
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_get_tags_by_operation",
-		Description: "Get all tags in an operation",
-	}, s.handleGetTagsByOperation)
-
 	// mythic_delete_tag - Delete tag
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_delete_tag",
@@ -81,10 +69,6 @@ func (s *Server) registerTagsTools() {
 // Tool argument types for tags tools
 
 type getTagTypesArgs struct{}
-
-type getTagTypesByOperationArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"Operation ID to filter tag types"`
-}
 
 type getTagTypeArgs struct {
 	TagTypeID int `json:"tag_type_id" jsonschema:"ID of the tag type to retrieve"`
@@ -101,7 +85,6 @@ type updateTagTypeArgs struct {
 	Name        *string `json:"name,omitempty" jsonschema:"New name for the tag type"`
 	Description *string `json:"description,omitempty" jsonschema:"New description"`
 	Color       *string `json:"color,omitempty" jsonschema:"New hex color code"`
-	Deleted     *bool   `json:"deleted,omitempty" jsonschema:"Mark as deleted"`
 }
 
 type deleteTagTypeArgs struct {
@@ -111,7 +94,7 @@ type deleteTagTypeArgs struct {
 type createTagArgs struct {
 	TagTypeID  int    `json:"tag_type_id" jsonschema:"ID of the tag type to use"`
 	SourceType string `json:"source_type" jsonschema:"Type of object to tag (task/callback/filemeta/payload/artifact/process/keylog)"`
-	SourceID   int    `json:"source_id" jsonschema:"ID of the object to tag"`
+	SourceID   int    `json:"source_id" jsonschema:"ID of the object to tag. For task and callback sources this is the operation-scoped display_id shown in the Mythic UI."`
 }
 
 type getTagArgs struct {
@@ -120,11 +103,7 @@ type getTagArgs struct {
 
 type getTagsArgs struct {
 	SourceType string `json:"source_type" jsonschema:"Type of object (task/callback/filemeta/etc.)"`
-	SourceID   int    `json:"source_id" jsonschema:"ID of the object"`
-}
-
-type getTagsByOperationArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"Operation ID to get tags for"`
+	SourceID   int    `json:"source_id" jsonschema:"ID of the object. For task and callback sources this is the operation-scoped display_id shown in the Mythic UI."`
 }
 
 type deleteTagArgs struct {
@@ -139,6 +118,12 @@ func (s *Server) handleGetTagTypes(ctx context.Context, req *mcp.CallToolRequest
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	tagTypes = filterByOperationID(tagTypes, s.scopedOperationID(), func(tt *types.TagType) int {
+		if tt == nil {
+			return 0
+		}
+		return tt.OperationID
+	})
 
 	data, err := json.MarshalIndent(tagTypes, "", "  ")
 	if err != nil {
@@ -154,32 +139,16 @@ func (s *Server) handleGetTagTypes(ctx context.Context, req *mcp.CallToolRequest
 	}, wrapList(tagTypes), nil
 }
 
-// handleGetTagTypesByOperation retrieves tag types for an operation
-func (s *Server) handleGetTagTypesByOperation(ctx context.Context, req *mcp.CallToolRequest, args getTagTypesByOperationArgs) (*mcp.CallToolResult, any, error) {
-	tagTypes, err := s.mythicClient.GetTagTypesByOperation(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	data, err := json.MarshalIndent(tagTypes, "", "  ")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{
-				Text: fmt.Sprintf("Tag types for operation %d (%d total):\n\n%s", args.OperationID, len(tagTypes), string(data)),
-			},
-		},
-	}, wrapList(tagTypes), nil
-}
-
 // handleGetTagType retrieves a specific tag type by ID
 func (s *Server) handleGetTagType(ctx context.Context, req *mcp.CallToolRequest, args getTagTypeArgs) (*mcp.CallToolResult, any, error) {
 	tagType, err := s.mythicClient.GetTagTypeByID(ctx, args.TagTypeID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if tagType != nil {
+		if err := s.validateReturnedOperation("tag type", tagType.ID, tagType.OperationID); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	data, err := json.MarshalIndent(tagType, "", "  ")
@@ -230,7 +199,6 @@ func (s *Server) handleUpdateTagType(ctx context.Context, req *mcp.CallToolReque
 		Name:        args.Name,
 		Description: args.Description,
 		Color:       args.Color,
-		Deleted:     args.Deleted,
 	}
 
 	tagType, err := s.mythicClient.UpdateTagType(ctx, updateReq)
@@ -260,15 +228,15 @@ func (s *Server) handleDeleteTagType(ctx context.Context, req *mcp.CallToolReque
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully deleted tag type %d", args.TagTypeID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully deleted tag type %d", args.TagTypeID),
 			},
-		}, map[string]interface{}{
-			"tag_type_id": args.TagTypeID,
-			"success":     true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"tag_type_id": args.TagTypeID,
+		"success":     true,
+	}, nil
 }
 
 // handleCreateTag creates a tag on an object
@@ -304,6 +272,11 @@ func (s *Server) handleGetTag(ctx context.Context, req *mcp.CallToolRequest, arg
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	if tag != nil {
+		if err := s.validateReturnedOperation("tag", tag.ID, tag.OperationID); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	data, err := json.MarshalIndent(tag, "", "  ")
 	if err != nil {
@@ -321,10 +294,41 @@ func (s *Server) handleGetTag(ctx context.Context, req *mcp.CallToolRequest, arg
 
 // handleGetTags retrieves all tags for a specific object
 func (s *Server) handleGetTags(ctx context.Context, req *mcp.CallToolRequest, args getTagsArgs) (*mcp.CallToolResult, any, error) {
-	tags, err := s.mythicClient.GetTags(ctx, args.SourceType, args.SourceID)
+	// Tag rows store internal task_id/callback_id values; callers pass the
+	// operation-scoped display_id for task and callback sources (matching
+	// mythic_create_tag). Resolve to the internal ID before querying tags.
+	sourceID := args.SourceID
+	switch args.SourceType {
+	case types.TagSourceTask:
+		task, err := s.mythicClient.GetTask(ctx, args.SourceID)
+		if err != nil {
+			return nil, nil, translateError(err)
+		}
+		if err := s.validateReturnedOperation("task", task.DisplayID, task.OperationID); err != nil {
+			return nil, nil, err
+		}
+		sourceID = task.ID
+	case types.TagSourceCallback:
+		callback, err := s.mythicClient.GetCallbackByID(ctx, args.SourceID)
+		if err != nil {
+			return nil, nil, translateError(err)
+		}
+		if err := s.validateCallbackOperation(callback); err != nil {
+			return nil, nil, err
+		}
+		sourceID = callback.ID
+	}
+
+	tags, err := s.mythicClient.GetTags(ctx, args.SourceType, sourceID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	tags = filterByOperationID(tags, s.scopedOperationID(), func(tag *types.Tag) int {
+		if tag == nil {
+			return 0
+		}
+		return tag.OperationID
+	})
 
 	data, err := json.MarshalIndent(tags, "", "  ")
 	if err != nil {
@@ -340,27 +344,6 @@ func (s *Server) handleGetTags(ctx context.Context, req *mcp.CallToolRequest, ar
 	}, wrapList(tags), nil
 }
 
-// handleGetTagsByOperation retrieves all tags in an operation
-func (s *Server) handleGetTagsByOperation(ctx context.Context, req *mcp.CallToolRequest, args getTagsByOperationArgs) (*mcp.CallToolResult, any, error) {
-	tags, err := s.mythicClient.GetTagsByOperation(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	data, err := json.MarshalIndent(tags, "", "  ")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{
-				Text: fmt.Sprintf("Tags in operation %d (%d total):\n\n%s", args.OperationID, len(tags), string(data)),
-			},
-		},
-	}, wrapList(tags), nil
-}
-
 // handleDeleteTag deletes a tag
 func (s *Server) handleDeleteTag(ctx context.Context, req *mcp.CallToolRequest, args deleteTagArgs) (*mcp.CallToolResult, any, error) {
 	err := s.mythicClient.DeleteTag(ctx, args.TagID)
@@ -369,13 +352,13 @@ func (s *Server) handleDeleteTag(ctx context.Context, req *mcp.CallToolRequest, 
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully deleted tag %d", args.TagID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully deleted tag %d", args.TagID),
 			},
-		}, map[string]interface{}{
-			"tag_id":  args.TagID,
-			"success": true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"tag_id":  args.TagID,
+		"success": true,
+	}, nil
 }

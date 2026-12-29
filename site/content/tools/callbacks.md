@@ -11,7 +11,7 @@ Active agent sessions — list, update, P2P edges, tokens.
 
 ## `mythic_get_all_callbacks`
 
-Get a list of all callbacks (active agent connections) in Mythic
+Get a list of all callbacks (active agent connections) in the server's pinned operation
 
 _No parameters._
 
@@ -20,7 +20,7 @@ _No parameters._
 
 ## `mythic_get_active_callbacks`
 
-Get a list of all active callbacks
+Get a list of all active callbacks in the server's pinned operation
 
 _No parameters._
 
@@ -29,13 +29,13 @@ _No parameters._
 
 ## `mythic_get_callback`
 
-Get details of a specific callback by ID
+Get details of a specific callback in the server's pinned operation by its display_id (the number shown in the Mythic UI)
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the callback to retrieve |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI, not the internal database id) |
 
 
 ---
@@ -49,7 +49,7 @@ Update a callback's properties (description, active status, etc.)
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the callback to update |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI, not the internal database id) |
 | `active` | `*bool` | _optional_ | Set callback active/inactive status |
 | `locked` | `*bool` | _optional_ | Lock/unlock callback for tasking |
 | `description` | `*string` | _optional_ | Set callback description |
@@ -63,13 +63,13 @@ Update a callback's properties (description, active status, etc.)
 
 ## `mythic_delete_callback`
 
-Delete one or more callbacks from Mythic
+Delete one or more callbacks from Mythic. Admin users perform a hard delete (removes callbacks and tasks from the database). Non-admin users perform a soft delete (sets active=false, dead=true), since hard deletion requires the mythic_admin role.
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_ids` | `[]int` | :material-check-bold:{ title="Required" } **required** | Array of callback IDs to delete |
+| `callback_ids` | `[]int` | :material-check-bold:{ title="Required" } **required** | Array of callback display_ids (the numbers shown in the Mythic UI, not internal database ids) |
 
 
 ---
@@ -77,13 +77,13 @@ Delete one or more callbacks from Mythic
 
 ## `mythic_get_loaded_commands`
 
-Get list of commands loaded in a specific callback
+Get all commands loaded in a callback, including both the agent's built-in commands and any dynamically loaded commands (e.g. forge script_only commands). Each command includes its payload_type_name (which agent it belongs to) and script_only flag (whether it runs server-side or on the agent). Use mythic_get_payload_type_commands to see all commands for a payload type without needing a callback.
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the callback |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI, not the internal database id) |
 
 
 ---
@@ -91,13 +91,13 @@ Get list of commands loaded in a specific callback
 
 ## `mythic_export_callback_config`
 
-Export a callback's configuration as JSON
+Export a callback's configuration as JSON. Requires the callback display_id (the number shown in the Mythic UI). Use mythic_get_callbacks to find the display_id for a callback.
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `agent_callback_id` | `string` | :material-check-bold:{ title="Required" } **required** | Agent callback UUID to export |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI, not the internal database id) |
 
 
 ---
@@ -125,7 +125,7 @@ Get list of tokens associated with a callback
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the callback |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI, not the internal database id) |
 
 
 ---
@@ -139,8 +139,8 @@ Add a P2P connection between two callbacks in the callback graph
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | Source callback ID |
-| `destination_id` | `int` | :material-check-bold:{ title="Required" } **required** | Destination callback ID |
+| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | Source callback display_id (the number shown in the Mythic UI) |
+| `destination_id` | `int` | :material-check-bold:{ title="Required" } **required** | Destination callback display_id (the number shown in the Mythic UI) |
 | `c2_profile_name` | `string` | :material-check-bold:{ title="Required" } **required** | C2 profile name for the connection |
 
 

@@ -80,8 +80,8 @@ func main() {
 		}
 
 	case "http":
-		// Server starts unauthenticated; the user must call mythic_login
-		// via MCP to establish a Mythic session.
+		// API token mode is ready immediately without login. Credentials mode
+		// authenticates on first use or via mythic_login.
 
 		// Determine listen address
 		addr := os.Getenv("MCP_HTTP_ADDR")
@@ -127,6 +127,7 @@ func main() {
 		}()
 
 		log.Printf("Starting Mythic MCP Server (HTTP transport) on %s", addr)
+		log.Printf("  Authentication: %s", srv.AuthModeDescription())
 		log.Printf("  MCP endpoint:    http://%s/mcp", addr)
 		log.Printf("  Health check:    http://%s/healthz", addr)
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {

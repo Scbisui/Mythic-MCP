@@ -18,13 +18,13 @@ func (s *Server) registerPayloadsTools() {
 	// mythic_get_payloads - List all payloads
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_payloads",
-		Description: "Get a list of all payloads in Mythic",
+		Description: "Get a list of all payloads in the server's pinned operation",
 	}, s.handleGetPayloads)
 
 	// mythic_get_payload - Get specific payload
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_payload",
-		Description: "Get details of a specific payload by UUID",
+		Description: "Get details of a specific payload in the server's pinned operation by UUID",
 	}, s.handleGetPayload)
 
 	// mythic_get_payload_types - List payload types
@@ -137,7 +137,7 @@ type getPayloadCommandsArgs struct {
 }
 
 type getPayloadOnHostArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"ID of the operation"`
+	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted."`
 }
 
 type waitForPayloadArgs struct {
@@ -157,6 +157,12 @@ func (s *Server) handleGetPayloads(ctx context.Context, req *mcp.CallToolRequest
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	payloads = filterByOperationID(payloads, s.scopedOperationID(), func(p *types.Payload) int {
+		if p == nil {
+			return 0
+		}
+		return p.OperationID
+	})
 
 	data, err := json.MarshalIndent(payloads, "", "  ")
 	if err != nil {
@@ -177,6 +183,9 @@ func (s *Server) handleGetPayload(ctx context.Context, req *mcp.CallToolRequest,
 	payload, err := s.mythicClient.GetPayloadByUUID(ctx, args.PayloadUUID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if err := s.validatePayloadOperation(payload); err != nil {
+		return nil, nil, err
 	}
 
 	data, err := json.MarshalIndent(payload, "", "  ")
@@ -340,15 +349,15 @@ func (s *Server) handleDeletePayload(ctx context.Context, req *mcp.CallToolReque
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully deleted payload %s", args.PayloadUUID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully deleted payload %s", args.PayloadUUID),
 			},
-		}, map[string]interface{}{
-			"payload_uuid": args.PayloadUUID,
-			"success":      true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"payload_uuid": args.PayloadUUID,
+		"success":      true,
+	}, nil
 }
 
 // handleRebuildPayload rebuilds a payload
@@ -381,17 +390,17 @@ func (s *Server) handleExportPayloadConfig(ctx context.Context, req *mcp.CallToo
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully exported payload configuration\n\nConfig (length: %d bytes):\n%s",
-						len(config), config),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully exported payload configuration\n\nConfig (length: %d bytes):\n%s",
+					len(config), config),
 			},
-		}, map[string]interface{}{
-			"payload_uuid": args.PayloadUUID,
-			"config":       config,
-			"size":         len(config),
-		}, nil
+		},
+	}, map[string]interface{}{
+		"payload_uuid": args.PayloadUUID,
+		"config":       config,
+		"size":         len(config),
+	}, nil
 }
 
 // handleGetPayloadCommands retrieves commands for a payload
@@ -418,10 +427,21 @@ func (s *Server) handleGetPayloadCommands(ctx context.Context, req *mcp.CallTool
 
 // handleGetPayloadOnHost retrieves payloads on hosts
 func (s *Server) handleGetPayloadOnHost(ctx context.Context, req *mcp.CallToolRequest, args getPayloadOnHostArgs) (*mcp.CallToolResult, any, error) {
-	payloadsOnHost, err := s.mythicClient.GetPayloadOnHost(ctx, args.OperationID)
+	operationID, err := s.requireOperationID(ctx, args.OperationID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+
+	payloadsOnHost, err := s.mythicClient.GetPayloadOnHost(ctx, operationID)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+	payloadsOnHost = filterByOperationID(payloadsOnHost, operationID, func(p *types.PayloadOnHost) int {
+		if p == nil {
+			return 0
+		}
+		return p.OperationID
+	})
 
 	data, err := json.MarshalIndent(payloadsOnHost, "", "  ")
 	if err != nil {
@@ -432,7 +452,7 @@ func (s *Server) handleGetPayloadOnHost(ctx context.Context, req *mcp.CallToolRe
 		Content: []mcp.Content{
 			&mcp.TextContent{
 				Text: fmt.Sprintf("Payloads on host for operation %d (%d total):\n\n%s",
-					args.OperationID, len(payloadsOnHost), string(data)),
+					operationID, len(payloadsOnHost), string(data)),
 			},
 		},
 	}, wrapList(payloadsOnHost), nil
@@ -454,6 +474,9 @@ func (s *Server) handleWaitForPayload(ctx context.Context, req *mcp.CallToolRequ
 	payload, err := s.mythicClient.GetPayloadByUUID(ctx, args.PayloadUUID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if err := s.validatePayloadOperation(payload); err != nil {
+		return nil, nil, err
 	}
 
 	data, err := json.MarshalIndent(payload, "", "  ")
@@ -500,18 +523,18 @@ func (s *Server) handleDownloadPayload(ctx context.Context, req *mcp.CallToolReq
 	encodedData := base64.StdEncoding.EncodeToString(payloadData)
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully downloaded payload %s\nSize: %d bytes (raw), %d bytes (base64)",
-						args.PayloadUUID, len(payloadData), len(encodedData)),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully downloaded payload %s\nSize: %d bytes (raw), %d bytes (base64)",
+					args.PayloadUUID, len(payloadData), len(encodedData)),
 			},
-		}, map[string]interface{}{
-			"payload_uuid": args.PayloadUUID,
-			"payload_data": encodedData,
-			"size_raw":     len(payloadData),
-			"size_base64":  len(encodedData),
-		}, nil
+		},
+	}, map[string]interface{}{
+		"payload_uuid": args.PayloadUUID,
+		"payload_data": encodedData,
+		"size_raw":     len(payloadData),
+		"size_base64":  len(encodedData),
+	}, nil
 }
 
 // resolveFileParams checks C2 profile parameters for File-type params and

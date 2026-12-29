@@ -29,7 +29,15 @@ func TestWrapList_NilSlice(t *testing.T) {
 	result := wrapList(items)
 
 	assert.Equal(t, 0, result["count"])
-	assert.Nil(t, result["items"])
+	got, ok := result["items"].([]string)
+	require.True(t, ok, "nil slice should be normalized to an empty slice")
+	assert.NotNil(t, got)
+	assert.Empty(t, got)
+
+	data, err := json.Marshal(result)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"items":[]`)
+	assert.NotContains(t, string(data), `"items":null`)
 }
 
 func TestWrapList_MarshalToJSONObject(t *testing.T) {

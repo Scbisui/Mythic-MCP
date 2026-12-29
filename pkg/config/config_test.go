@@ -12,14 +12,15 @@ import (
 func TestLoadFromEnv(t *testing.T) {
 	// Save original environment
 	origEnv := map[string]string{
-		"MYTHIC_URL":             os.Getenv("MYTHIC_URL"),
-		"MYTHIC_API_TOKEN":       os.Getenv("MYTHIC_API_TOKEN"),
-		"MYTHIC_USERNAME":        os.Getenv("MYTHIC_USERNAME"),
-		"MYTHIC_PASSWORD":        os.Getenv("MYTHIC_PASSWORD"),
-		"MYTHIC_SSL":             os.Getenv("MYTHIC_SSL"),
-		"MYTHIC_SKIP_TLS_VERIFY": os.Getenv("MYTHIC_SKIP_TLS_VERIFY"),
-		"LOG_LEVEL":              os.Getenv("LOG_LEVEL"),
-		"TIMEOUT":                os.Getenv("TIMEOUT"),
+		"MYTHIC_URL":                os.Getenv("MYTHIC_URL"),
+		"MYTHIC_API_TOKEN":          os.Getenv("MYTHIC_API_TOKEN"),
+		"MYTHIC_USERNAME":           os.Getenv("MYTHIC_USERNAME"),
+		"MYTHIC_PASSWORD":           os.Getenv("MYTHIC_PASSWORD"),
+		"MYTHIC_SSL":                os.Getenv("MYTHIC_SSL"),
+		"MYTHIC_SKIP_TLS_VERIFY":    os.Getenv("MYTHIC_SKIP_TLS_VERIFY"),
+		"LOG_LEVEL":                 os.Getenv("LOG_LEVEL"),
+		"TIMEOUT":                   os.Getenv("TIMEOUT"),
+		"MYTHIC_EXPECTED_OPERATION": os.Getenv("MYTHIC_EXPECTED_OPERATION"),
 	}
 
 	// Restore environment after test
@@ -38,6 +39,7 @@ func TestLoadFromEnv(t *testing.T) {
 		os.Setenv("MYTHIC_API_TOKEN", "test-token")
 		os.Unsetenv("MYTHIC_USERNAME")
 		os.Unsetenv("MYTHIC_PASSWORD")
+		os.Unsetenv("MYTHIC_EXPECTED_OPERATION")
 
 		cfg, err := LoadFromEnv()
 		require.NoError(t, err)
@@ -49,11 +51,13 @@ func TestLoadFromEnv(t *testing.T) {
 		assert.False(t, cfg.SkipTLSVerify)           // default
 		assert.Equal(t, "info", cfg.LogLevel)        // default
 		assert.Equal(t, 30*time.Second, cfg.Timeout) // default
+		assert.Empty(t, cfg.ExpectedOperation)
 	})
 
 	t.Run("ValidWithUsernamePassword", func(t *testing.T) {
 		os.Setenv("MYTHIC_URL", "https://mythic.example.com:7443")
 		os.Unsetenv("MYTHIC_API_TOKEN")
+		os.Unsetenv("MYTHIC_EXPECTED_OPERATION")
 		os.Setenv("MYTHIC_USERNAME", "admin")
 		os.Setenv("MYTHIC_PASSWORD", "password123")
 
@@ -95,6 +99,7 @@ func TestLoadFromEnv(t *testing.T) {
 		os.Setenv("MYTHIC_SKIP_TLS_VERIFY", "true")
 		os.Setenv("LOG_LEVEL", "debug")
 		os.Setenv("TIMEOUT", "60s")
+		os.Setenv("MYTHIC_EXPECTED_OPERATION", "  GOAD_LAB  ")
 
 		cfg, err := LoadFromEnv()
 		require.NoError(t, err)
@@ -102,6 +107,7 @@ func TestLoadFromEnv(t *testing.T) {
 		assert.True(t, cfg.SkipTLSVerify)
 		assert.Equal(t, "debug", cfg.LogLevel)
 		assert.Equal(t, 60*time.Second, cfg.Timeout)
+		assert.Equal(t, "GOAD_LAB", cfg.ExpectedOperation)
 	})
 }
 

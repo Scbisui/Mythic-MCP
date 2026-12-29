@@ -14,19 +14,19 @@ func (s *Server) registerCallbacksTools() {
 	// mythic_get_all_callbacks - List all callbacks
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_all_callbacks",
-		Description: "Get a list of all callbacks (active agent connections) in Mythic",
+		Description: "Get a list of all callbacks (active agent connections) in the server's pinned operation",
 	}, s.handleGetAllCallbacks)
 
 	// mythic_get_active_callbacks - List active callbacks
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_active_callbacks",
-		Description: "Get a list of all active callbacks",
+		Description: "Get a list of all active callbacks in the server's pinned operation",
 	}, s.handleGetActiveCallbacks)
 
 	// mythic_get_callback - Get specific callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_callback",
-		Description: "Get details of a specific callback by its display_id (the number shown in the Mythic UI)",
+		Description: "Get details of a specific callback in the server's pinned operation by its display_id (the number shown in the Mythic UI)",
 	}, s.handleGetCallback)
 
 	// mythic_update_callback - Update callback
@@ -55,9 +55,8 @@ func (s *Server) registerCallbacksTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_export_callback_config",
 		Description: "Export a callback's configuration as JSON. " +
-			"IMPORTANT: The agent_callback_id parameter requires the callback's UUID string " +
-			"(e.g. 'eebbb756-3e16-42b4-88d8-1a01f3e5e320'), NOT the display_id number. " +
-			"Use mythic_get_callbacks to find the agent_callback_id (UUID) for a callback.",
+			"Requires the callback display_id (the number shown in the Mythic UI). " +
+			"Use mythic_get_callbacks to find the display_id for a callback.",
 	}, s.handleExportCallbackConfig)
 
 	// mythic_import_callback_config - Import callback config
@@ -114,7 +113,7 @@ type getLoadedCommandsArgs struct {
 }
 
 type exportCallbackConfigArgs struct {
-	AgentCallbackID string `json:"agent_callback_id" jsonschema:"Callback UUID string (NOT display_id number). Get this from mythic_get_callbacks agent_callback_id field."`
+	CallbackID int `json:"callback_id" jsonschema:"Callback display_id (the number shown in the Mythic UI, not the internal database id)"`
 }
 
 type importCallbackConfigArgs struct {
@@ -126,8 +125,8 @@ type getCallbackTokensArgs struct {
 }
 
 type addCallbackEdgeArgs struct {
-	SourceID      int    `json:"source_id" jsonschema:"Source callback ID"`
-	DestinationID int    `json:"destination_id" jsonschema:"Destination callback ID"`
+	SourceID      int    `json:"source_id" jsonschema:"Source callback display_id (the number shown in the Mythic UI)"`
+	DestinationID int    `json:"destination_id" jsonschema:"Destination callback display_id (the number shown in the Mythic UI)"`
 	C2ProfileName string `json:"c2_profile_name" jsonschema:"C2 profile name for the connection"`
 }
 
@@ -143,6 +142,12 @@ func (s *Server) handleGetAllCallbacks(ctx context.Context, req *mcp.CallToolReq
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	callbacks = filterByOperationID(callbacks, s.scopedOperationID(), func(cb *types.Callback) int {
+		if cb == nil {
+			return 0
+		}
+		return cb.OperationID
+	})
 
 	data, err := json.MarshalIndent(callbacks, "", "  ")
 	if err != nil {
@@ -164,6 +169,12 @@ func (s *Server) handleGetActiveCallbacks(ctx context.Context, req *mcp.CallTool
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	callbacks = filterByOperationID(callbacks, s.scopedOperationID(), func(cb *types.Callback) int {
+		if cb == nil {
+			return 0
+		}
+		return cb.OperationID
+	})
 
 	data, err := json.MarshalIndent(callbacks, "", "  ")
 	if err != nil {
@@ -184,6 +195,9 @@ func (s *Server) handleGetCallback(ctx context.Context, req *mcp.CallToolRequest
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+	if err := s.validateCallbackOperation(callback); err != nil {
+		return nil, nil, err
 	}
 
 	data, err := json.MarshalIndent(callback, "", "  ")
@@ -224,15 +238,15 @@ func (s *Server) handleUpdateCallback(ctx context.Context, req *mcp.CallToolRequ
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully updated callback %d", args.CallbackID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully updated callback %d", args.CallbackID),
 			},
-		}, map[string]interface{}{
-			"callback_id": args.CallbackID,
-			"success":     true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"callback_id": args.CallbackID,
+		"success":     true,
+	}, nil
 }
 
 // handleDeleteCallback deletes one or more callbacks
@@ -247,21 +261,31 @@ func (s *Server) handleDeleteCallback(ctx context.Context, req *mcp.CallToolRequ
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully deleted %d callback(s)", len(args.CallbackIDs)),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully deleted %d callback(s)", len(args.CallbackIDs)),
 			},
-		}, map[string]interface{}{
-			"callback_ids": args.CallbackIDs,
-			"count":        len(args.CallbackIDs),
-			"success":      true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"callback_ids": args.CallbackIDs,
+		"count":        len(args.CallbackIDs),
+		"success":      true,
+	}, nil
 }
 
 // handleGetLoadedCommands retrieves loaded commands for a callback
 func (s *Server) handleGetLoadedCommands(ctx context.Context, req *mcp.CallToolRequest, args getLoadedCommandsArgs) (*mcp.CallToolResult, any, error) {
-	commands, err := s.mythicClient.GetLoadedCommands(ctx, args.CallbackID)
+	// Args are callback display_id; SDK loadedcommands queries filter on the
+	// internal callback_id, so resolve display_id -> callback.ID first.
+	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+	if err := s.validateCallbackOperation(callback); err != nil {
+		return nil, nil, err
+	}
+
+	commands, err := s.mythicClient.GetLoadedCommands(ctx, callback.ID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -282,23 +306,23 @@ func (s *Server) handleGetLoadedCommands(ctx context.Context, req *mcp.CallToolR
 
 // handleExportCallbackConfig exports a callback's configuration
 func (s *Server) handleExportCallbackConfig(ctx context.Context, req *mcp.CallToolRequest, args exportCallbackConfigArgs) (*mcp.CallToolResult, any, error) {
-	config, err := s.mythicClient.ExportCallbackConfig(ctx, args.AgentCallbackID)
+	config, err := s.mythicClient.ExportCallbackConfig(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully exported callback configuration\n\nConfig (length: %d bytes):\n%s",
-						len(config), config),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully exported configuration for callback %d\n\nConfig (length: %d bytes):\n%s",
+					args.CallbackID, len(config), config),
 			},
-		}, map[string]interface{}{
-			"agent_callback_id": args.AgentCallbackID,
-			"config":            config,
-			"size":              len(config),
-		}, nil
+		},
+	}, map[string]interface{}{
+		"callback_id": args.CallbackID,
+		"config":      config,
+		"size":        len(config),
+	}, nil
 }
 
 // handleImportCallbackConfig imports a callback configuration
@@ -309,19 +333,29 @@ func (s *Server) handleImportCallbackConfig(ctx context.Context, req *mcp.CallTo
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: "Successfully imported callback configuration",
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: "Successfully imported callback configuration",
 			},
-		}, map[string]interface{}{
-			"success": true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"success": true,
+	}, nil
 }
 
 // handleGetCallbackTokens retrieves tokens for a callback
 func (s *Server) handleGetCallbackTokens(ctx context.Context, req *mcp.CallToolRequest, args getCallbackTokensArgs) (*mcp.CallToolResult, any, error) {
-	tokens, err := s.mythicClient.GetCallbackTokensByCallback(ctx, args.CallbackID)
+	// Args are callback display_id; SDK callbacktoken queries filter on the
+	// internal callback_id, so resolve display_id -> callback.ID first.
+	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+	if err := s.validateCallbackOperation(callback); err != nil {
+		return nil, nil, err
+	}
+
+	tokens, err := s.mythicClient.GetCallbackTokensByCallback(ctx, callback.ID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -348,18 +382,18 @@ func (s *Server) handleAddCallbackEdge(ctx context.Context, req *mcp.CallToolReq
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully added P2P edge: callback %d → callback %d (via %s)",
-						args.SourceID, args.DestinationID, args.C2ProfileName),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully added P2P edge: callback %d → callback %d (via %s)",
+					args.SourceID, args.DestinationID, args.C2ProfileName),
 			},
-		}, map[string]interface{}{
-			"source_id":       args.SourceID,
-			"destination_id":  args.DestinationID,
-			"c2_profile_name": args.C2ProfileName,
-			"success":         true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"source_id":       args.SourceID,
+		"destination_id":  args.DestinationID,
+		"c2_profile_name": args.C2ProfileName,
+		"success":         true,
+	}, nil
 }
 
 // handleRemoveCallbackEdge removes a P2P callback edge
@@ -370,13 +404,13 @@ func (s *Server) handleRemoveCallbackEdge(ctx context.Context, req *mcp.CallTool
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully removed P2P edge %d", args.EdgeID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully removed P2P edge %d", args.EdgeID),
 			},
-		}, map[string]interface{}{
-			"edge_id": args.EdgeID,
-			"success": true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"edge_id": args.EdgeID,
+		"success": true,
+	}, nil
 }

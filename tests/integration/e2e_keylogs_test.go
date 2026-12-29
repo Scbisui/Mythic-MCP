@@ -5,155 +5,196 @@ package integration
 
 import (
 	"testing"
-	
+
+	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// TestE2E_Keylogs_GetKeylogs tests listing all keylogs
-func TestE2E_Keylogs_GetKeylogs(t *testing.T) {
-	setup := SetupE2ETest(t)
-
-	// Get all keylogs
-	result, err := setup.CallMCPTool("mythic_get_keylogs", map[string]interface{}{})
-	require.NoError(t, err)
-	require.NotNil(t, result)
-
-	// Result should be an array (may be empty if no keylogs)
-	content, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
-	t.Logf("Total keylogs: %d", len(content))
+func keylogEvidenceFields(k map[string]interface{}) []any {
+	return []any{
+		"keylog_id", mapGet(k, "id"),
+		"task_id", mapGet(k, "task_id"),
+		"callback_id", mapGet(k, "callback_id"),
+		"operation_id", mapGet(k, "operation_id"),
+		"window", mapGet(k, "window"),
+		"user", mapGet(k, "user"),
+		"keystrokes_len", len(mapString(k, "keystrokes")),
+	}
 }
 
-// TestE2E_Keylogs_GetKeylogsByOperation tests listing keylogs by operation
-func TestE2E_Keylogs_GetKeylogsByOperation(t *testing.T) {
-	setup := SetupE2ETest(t)
-
-	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
-	if !ok {
-		return
+func findCallbackWithKeylogs(t *testing.T, setup *MCPTestSetup) (*types.Callback, []*types.Keylog) {
+	t.Helper()
+	cbs, ok := requireActiveCallbacksOrReturn(t, setup, 1)
+	if !ok || len(cbs) == 0 {
+		return nil, nil
 	}
+	for _, cb := range cbs {
+		keylogs, err := setup.MythicClient.GetKeylogsByCallback(setup.Ctx, cb.ID)
+		if err == nil && len(keylogs) > 0 {
+			return cb, keylogs
+		}
+	}
+	return cbs[0], nil
+}
 
-	// Get keylogs for operation
-	result, err := setup.CallMCPTool("mythic_get_keylogs_by_operation", map[string]interface{}{
-		"operation_id": operationID,
-	})
+// TestE2E_Keylogs_GetKeylogs tests listing keylogs scoped to the pinned operation
+func TestE2E_Keylogs_GetKeylogs(t *testing.T) {
+	setup := SetupE2ETest(t)
+	operationID, _ := verifiedOperation(t, setup)
+
+	result, err := setup.CallMCPTool("mythic_get_keylogs", map[string]interface{}{})
 	require.NoError(t, err)
-	require.NotNil(t, result)
+	content := requireContentList(t, result, "mythic_get_keylogs")
+	requireItemsScopedToOperation(t, "mythic_get_keylogs", content, operationID, "all_keylogs")
 
-	content, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
-	t.Logf("Keylogs in operation %d: %d", operationID, len(content))
+	fields := []any{
+		"operation_id", operationID,
+		"pinned_operation_id", operationID,
+		"returned_count", len(content),
+	}
+	if len(content) > 0 {
+		first := itemMap(content, 0)
+		require.NotNil(t, first)
+		require.NotZero(t, mapInt(first, "id"))
+		assert.Equal(t, operationID, mapInt(first, "operation_id"))
+		fields = append(fields, keylogEvidenceFields(first)...)
+	} else {
+		cb := selectSeededCallback(t, setup)
+		requireCallbackInOperation(t, cb, operationID)
+		capability, available := keylogCapability(t, setup, cb)
+		requireKeylogCapabilityLimitation(t, capability, available)
+		fields = append(fields,
+			"capability_reason", capability,
+			"capability_available", available,
+			"behavior", "capability_unavailable")
+	}
+	logEvidence(t, "mythic_get_keylogs", fields...)
 }
 
 // TestE2E_Keylogs_GetKeylogsByCallback tests listing keylogs by callback
 func TestE2E_Keylogs_GetKeylogsByCallback(t *testing.T) {
 	setup := SetupE2ETest(t)
+	operationID, _ := verifiedOperation(t, setup)
+	cb, _ := findCallbackWithKeylogs(t, setup)
+	requireCallbackInOperation(t, cb, operationID)
 
-	// Get a callback
-	callbacks, ok := requireCallbacksOrReturn(t, setup, 1)
-	if !ok {
-		return
-	}
-	callbackID := callbacks[0].DisplayID
-
-	// Get keylogs for callback
 	result, err := setup.CallMCPTool("mythic_get_keylogs_by_callback", map[string]interface{}{
-		"callback_id": callbackID,
+		"callback_id": cb.DisplayID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, result)
+	content := requireContentList(t, result, "mythic_get_keylogs_by_callback")
+	requireItemsScopedToOperation(t, "mythic_get_keylogs_by_callback", content, operationID, "callback_keylogs")
 
-	content, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
-	t.Logf("Keylogs for callback %d: %d", callbackID, len(content))
+	fields := []any{"callback", cb.DisplayID, "operation_id", operationID, "count", len(content)}
+	if len(content) > 0 {
+		first := itemMap(content, 0)
+		require.NotNil(t, first)
+		assert.Equal(t, cb.ID, mapInt(first, "callback_id"))
+		assert.Equal(t, operationID, mapInt(first, "operation_id"))
+		fields = append(fields, keylogEvidenceFields(first)...)
+	} else {
+		capability, available := keylogCapability(t, setup, cb)
+		requireKeylogCapabilityLimitation(t, capability, available)
+		fields = append(fields,
+			"capability_reason", capability,
+			"capability_available", available,
+			"behavior", "capability_unavailable")
+	}
+	logEvidence(t, "mythic_get_keylogs_by_callback", fields...)
 }
 
 // TestE2E_Keylogs_ErrorHandling tests error scenarios
 func TestE2E_Keylogs_ErrorHandling(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Test getting keylogs for non-existent operation
-	result, err := setup.CallMCPTool("mythic_get_keylogs_by_operation", map[string]interface{}{
-		"operation_id": 999999,
-	})
-	if err == nil {
-		require.NotNil(t, result)
-	}
-
-	// Test getting keylogs for non-existent callback
-	result, err = setup.CallMCPTool("mythic_get_keylogs_by_callback", map[string]interface{}{
+	_, err := setup.CallMCPTool("mythic_get_keylogs_by_callback", map[string]interface{}{
 		"callback_id": 999999,
 	})
-	if err == nil {
-		require.NotNil(t, result)
-	}
+	assertToolError(t, "mythic_get_keylogs_by_callback", err, "not_found")
 }
 
 // TestE2E_Keylogs_FullWorkflow tests complete keylog workflow
 func TestE2E_Keylogs_FullWorkflow(t *testing.T) {
 	setup := SetupE2ETest(t)
+	operationID, _ := verifiedOperation(t, setup)
 
-	// Workflow: Get all keylogs → Get by operation → Get by callback
-
-	// 1. Get all keylogs
 	allKeylogsResult, err := setup.CallMCPTool("mythic_get_keylogs", map[string]interface{}{})
 	require.NoError(t, err)
-	require.NotNil(t, allKeylogsResult)
+	allContent := requireContentList(t, allKeylogsResult, "mythic_get_keylogs")
+	requireItemsScopedToOperation(t, "mythic_get_keylogs", allContent, operationID, "all_keylogs")
 
-	// 2. Get current operation
-	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
-	if !ok {
-		return
-	}
+	cb, _ := findCallbackWithKeylogs(t, setup)
+	requireCallbackInOperation(t, cb, operationID)
 
-	// 3. Get keylogs by operation
-	operationKeylogsResult, err := setup.CallMCPTool("mythic_get_keylogs_by_operation", map[string]interface{}{
-		"operation_id": operationID,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, operationKeylogsResult)
-
-	// Get a callback to work with
-	callbacks, ok := requireCallbacksOrReturn(t, setup, 1)
-	if !ok {
-		return
-	}
-	callback := callbacks[0]
-
-	// 4. Get keylogs by callback
 	callbackKeylogsResult, err := setup.CallMCPTool("mythic_get_keylogs_by_callback", map[string]interface{}{
-		"callback_id": callback.DisplayID,
+		"callback_id": cb.DisplayID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, callbackKeylogsResult)
+	callbackContent := requireContentList(t, callbackKeylogsResult, "mythic_get_keylogs_by_callback")
+	requireItemsScopedToOperation(t, "mythic_get_keylogs_by_callback", callbackContent, operationID, "callback_keylogs")
 
-	t.Logf("Workflow complete for callback %d (%s@%s)", callback.DisplayID, callback.User, callback.Host)
+	capability, available := keylogCapability(t, setup, cb)
+	fields := []any{
+		"operation_id", operationID,
+		"pinned_operation_id", operationID,
+		"returned_count", len(allContent),
+		"callback", cb.DisplayID,
+		"callback_keylog_count", len(callbackContent),
+		"capability_reason", capability,
+		"capability_available", available,
+	}
+	if len(callbackContent) > 0 {
+		first := itemMap(callbackContent, 0)
+		assert.Equal(t, operationID, mapInt(first, "operation_id"))
+		fields = append(fields, keylogEvidenceFields(first)...)
+	} else {
+		requireKeylogCapabilityLimitation(t, capability, available)
+		fields = append(fields, "behavior", "capability_unavailable")
+	}
+	logEvidence(t, "keylogs_full_workflow", fields...)
 }
 
-// TestE2E_Keylogs_KeylogDetails tests detailed keylog information
+// TestE2E_Keylogs_KeylogDetails tests detailed keylog information via MCP tools
 func TestE2E_Keylogs_KeylogDetails(t *testing.T) {
 	setup := SetupE2ETest(t)
+	operationID, _ := verifiedOperation(t, setup)
+	cb, _ := findCallbackWithKeylogs(t, setup)
+	requireCallbackInOperation(t, cb, operationID)
 
-	// Get all keylogs
-	keylogs, err := setup.MythicClient.GetKeylogs(setup.Ctx)
+	result, err := setup.CallMCPTool("mythic_get_keylogs_by_callback", map[string]interface{}{
+		"callback_id": cb.DisplayID,
+	})
 	require.NoError(t, err)
-	if len(keylogs) == 0 {
-		// No keylogs available in this environment; avoid skipping.
-		// Coverage improvement for creating deterministic keylogs is tracked in issue #42.
-		t.Logf("No keylogs available to display details")
+	content := requireContentList(t, result, "mythic_get_keylogs_by_callback")
+	requireItemsScopedToOperation(t, "mythic_get_keylogs_by_callback", content, operationID, "callback_keylogs")
+
+	if len(content) == 0 {
+		capability, available := keylogCapability(t, setup, cb)
+		requireKeylogCapabilityLimitation(t, capability, available)
+		logEvidence(t, "mythic_get_keylogs_by_callback",
+			"callback", cb.DisplayID,
+			"operation_id", operationID,
+			"count", 0,
+			"capability_reason", capability,
+			"capability_available", available,
+			"behavior", "capability_unavailable",
+			"os", cb.OS,
+			"user", cb.User)
 		return
 	}
 
-	// Log details for first few keylogs
-	for i, keylog := range keylogs {
-		if i >= 3 {
-			break
-		}
-
-		t.Logf("Keylog %d:", keylog.ID)
-		t.Logf("  - Window: %s", keylog.Window)
-		t.Logf("  - User: %s", keylog.User)
-		t.Logf("  - Keystrokes: %s", keylog.Keystrokes)
-		t.Logf("  - Task ID: %d", keylog.TaskID)
+	limit := 3
+	if len(content) < limit {
+		limit = len(content)
+	}
+	for i := 0; i < limit; i++ {
+		kl := itemMap(content, i)
+		require.NotNil(t, kl)
+		assert.NotZero(t, mapInt(kl, "id"))
+		assert.Equal(t, cb.ID, mapInt(kl, "callback_id"))
+		assert.Equal(t, operationID, mapInt(kl, "operation_id"))
+		logEvidence(t, "mythic_get_keylogs_by_callback",
+			append([]any{"callback", cb.DisplayID, "operation_id", operationID}, keylogEvidenceFields(kl)...)...)
 	}
 }

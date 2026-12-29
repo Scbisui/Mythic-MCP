@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nbaertsch/Mythic-MCP/pkg/config"
@@ -17,6 +19,32 @@ type Server struct {
 	mcpServer    *mcp.Server
 	mythicClient *mythic.Client
 	fileStore    *filestore.FileStore
+
+	// tokenAuthMode is true when the server was configured with
+	// MYTHIC_API_TOKEN. Username/password login is disabled in this mode and
+	// the API token is never cleared on logout.
+	tokenAuthMode bool
+
+	// expectedOperation optionally locks the server to an exact operation name.
+	expectedOperation string
+
+	// operationMu guards the pinned single-operation context.
+	operationMu         sync.Mutex
+	pinnedOperationID   int
+	pinnedOperationName string
+	pinnedUserID        int
+	pinnedUserAdmin     bool
+
+	// loggedOut is set by mythic_logout in credentials mode so the operation
+	// guard does not silently re-authenticate with configured username/password
+	// credentials until the client calls mythic_login again.
+	loggedOut bool
+
+	// authBlockedErr records a fatal authentication or operation-context
+	// failure (invalid credentials, expected-operation mismatch, etc.).
+	// Credentials are cleared when this is set so the guard cannot silently
+	// retry login; it is cleared only by an explicit mythic_login attempt.
+	authBlockedErr error
 }
 
 // NewServer creates a new MCP server with Mythic integration
@@ -49,9 +77,11 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	}, nil)
 
 	server := &Server{
-		config:       cfg,
-		mcpServer:    mcpServer,
-		mythicClient: mythicClient,
+		config:            cfg,
+		mcpServer:         mcpServer,
+		mythicClient:      mythicClient,
+		tokenAuthMode:     strings.TrimSpace(cfg.APIToken) != "",
+		expectedOperation: strings.TrimSpace(cfg.ExpectedOperation),
 	}
 
 	// Initialize file store for file vending
@@ -75,14 +105,29 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	// Register MCP tools
 	server.registerTools()
 
+	// Enforce the single-operation lock before dispatching any data tool call.
+	mcpServer.AddReceivingMiddleware(server.operationGuardMiddleware)
+
 	return server, nil
 }
 
 // Authenticate logs in to the Mythic instance. Call this before serving.
 func (s *Server) Authenticate(ctx context.Context) error {
 	log.Println("Authenticating with Mythic...")
+	s.operationMu.Lock()
+	defer s.operationMu.Unlock()
+
+	s.loggedOut = false
+	s.authBlockedErr = nil
+	s.clearPinnedOperationLocked()
+
 	if err := s.mythicClient.Login(ctx); err != nil {
+		s.mythicClient.Logout()
+		s.authBlockedErr = err
 		return fmt.Errorf("failed to authenticate with Mythic: %w", err)
+	}
+	if err := s.ensureOperationContextLocked(ctx); err != nil {
+		return fmt.Errorf("failed to establish operation context: %w", err)
 	}
 	log.Println("Successfully authenticated with Mythic")
 	return nil
@@ -99,8 +144,20 @@ func (s *Server) MCPServer() *mcp.Server {
 // establish a session.
 // For HTTP serving, use MCPServer() with a StreamableHTTPHandler instead.
 func (s *Server) Run(ctx context.Context, transport mcp.Transport) error {
-	log.Println("Starting MCP server (unauthenticated — call mythic_login to authenticate)...")
+	log.Printf("Starting MCP server (%s)...", s.AuthModeDescription())
 	return s.mcpServer.Run(ctx, transport)
+}
+
+// AuthModeDescription returns a human-readable startup description of the
+// configured authentication mode. It never includes token or password values.
+func (s *Server) AuthModeDescription() string {
+	if s.tokenAuthMode {
+		if s.expectedOperation != "" {
+			return fmt.Sprintf("API token authentication configured via MYTHIC_API_TOKEN (no mythic_login needed; pinned to MYTHIC_EXPECTED_OPERATION=%q)", s.expectedOperation)
+		}
+		return "API token authentication configured via MYTHIC_API_TOKEN (no mythic_login needed; single-operation scoped)"
+	}
+	return "unauthenticated credentials mode — call mythic_login to authenticate (MYTHIC_API_TOKEN is not set)"
 }
 
 // Close cleans up server resources
@@ -124,10 +181,8 @@ func (s *Server) registerTools() {
 	// Phase 1: Authentication tools
 	s.registerAuthTools()
 
-	// Phase 2: Operations, Files, Operators, Tags, Credentials, Artifacts tools
-	s.registerOperationsTools()
+	// Phase 2: Files, Tags, Credentials, Artifacts tools
 	s.registerFilesTools()
-	s.registerOperatorsTools()
 	s.registerTagsTools()
 	s.registerCredentialsTools()
 	s.registerArtifactsTools()

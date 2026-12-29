@@ -11,23 +11,9 @@ Flexible tagging system for any Mythic object.
 
 ## `mythic_get_tag_types`
 
-Get a list of all tag types (categories for tags)
+Get a list of all tag types (categories for tags) in the server's pinned operation
 
 _No parameters._
-
----
-
-
-## `mythic_get_tag_types_by_operation`
-
-Get tag types filtered by operation
-
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `operation_id` | `int` | :material-check-bold:{ title="Required" } **required** | Operation ID to filter tag types |
-
 
 ---
 
@@ -64,7 +50,7 @@ Create a new tag type (category)
 
 ## `mythic_update_tag_type`
 
-Update an existing tag type's properties
+Update an existing tag type's name, description, or color (use mythic_delete_tag_type to delete)
 
 ### Parameters
 
@@ -74,7 +60,6 @@ Update an existing tag type's properties
 | `name` | `*string` | _optional_ | New name for the tag type |
 | `description` | `*string` | _optional_ | New description |
 | `color` | `*string` | _optional_ | New hex color code |
-| `deleted` | `*bool` | _optional_ | Mark as deleted |
 
 
 ---
@@ -104,7 +89,7 @@ Create a tag and apply it to an object (task, callback, file, etc.)
 |-----------|------|----------|-------------|
 | `tag_type_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the tag type to use |
 | `source_type` | `string` | :material-check-bold:{ title="Required" } **required** | Type of object to tag (task/callback/filemeta/payload/artifact/process/keylog) |
-| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the object to tag |
+| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the object to tag. For task and callback sources this is the operation-scoped display_id shown in the Mythic UI. |
 
 
 ---
@@ -133,21 +118,7 @@ Get all tags for a specific object
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `source_type` | `string` | :material-check-bold:{ title="Required" } **required** | Type of object (task/callback/filemeta/etc.) |
-| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the object |
-
-
----
-
-
-## `mythic_get_tags_by_operation`
-
-Get all tags in an operation
-
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `operation_id` | `int` | :material-check-bold:{ title="Required" } **required** | Operation ID to get tags for |
+| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the object. For task and callback sources this is the operation-scoped display_id shown in the Mythic UI. |
 
 
 ---

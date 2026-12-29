@@ -1,6 +1,6 @@
 # MITRE ATT&CK
 
-Technique lookup, task/command/operation mapping.
+Technique lookup and task/command mapping.
 
 !!! info "Auto-generated"
     This page is **generated from source code** by the schema extractor.
@@ -11,7 +11,7 @@ Technique lookup, task/command/operation mapping.
 
 ## `mythic_get_attack_techniques`
 
-Get a list of all MITRE ATT&CK techniques available in Mythic
+Get a list of MITRE ATT&CK technique definitions available on the Mythic server (global metadata, not operation data)
 
 _No parameters._
 
@@ -40,7 +40,7 @@ Get details of a specific MITRE ATT&CK technique by T-number (e.g., T1055)
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `t_number` | `string` | :material-check-bold:{ title="Required" } **required** | MITRE ATT&CK technique T-number (e.g. |
+| `t_number` | `string` | :material-check-bold:{ title="Required" } **required** | MITRE ATT&CK technique T-number (e.g., T1055) |
 
 
 ---
@@ -54,7 +54,7 @@ Get MITRE ATT&CK techniques associated with a specific task
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `task_id` | `int` | :material-check-bold:{ title="Required" } **required** | Internal ID of the task |
+| `task_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the task (the number shown in the Mythic UI) |
 
 
 ---
@@ -69,20 +69,6 @@ Get MITRE ATT&CK techniques associated with a specific command
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `command_id` | `int` | :material-check-bold:{ title="Required" } **required** | Internal ID of the command |
-
-
----
-
-
-## `mythic_get_attacks_by_operation`
-
-Get all MITRE ATT&CK techniques used in an operation
-
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `operation_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the operation |
 
 
 ---

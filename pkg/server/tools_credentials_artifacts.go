@@ -14,7 +14,7 @@ func (s *Server) registerCredentialsTools() {
 	// mythic_get_credentials - List all credentials
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_credentials",
-		Description: "Get a list of all credentials stored in Mythic",
+		Description: "Get a list of all credentials stored in the server's pinned operation",
 	}, s.handleGetCredentials)
 
 	// mythic_get_credential - Get specific credential
@@ -22,12 +22,6 @@ func (s *Server) registerCredentialsTools() {
 		Name:        "mythic_get_credential",
 		Description: "Get details of a specific credential by ID",
 	}, s.handleGetCredential)
-
-	// mythic_get_operation_credentials - Get credentials for operation
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_get_operation_credentials",
-		Description: "Get credentials filtered by operation",
-	}, s.handleGetOperationCredentials)
 
 	// mythic_create_credential - Create new credential
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -53,7 +47,7 @@ func (s *Server) registerArtifactsTools() {
 	// mythic_get_artifacts - List all artifacts
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_artifacts",
-		Description: "Get a list of all artifacts (IOCs, forensic evidence)",
+		Description: "Get a list of all artifacts (IOCs, forensic evidence) in the server's pinned operation",
 	}, s.handleGetArtifacts)
 
 	// mythic_get_artifact - Get specific artifact
@@ -61,12 +55,6 @@ func (s *Server) registerArtifactsTools() {
 		Name:        "mythic_get_artifact",
 		Description: "Get details of a specific artifact by ID",
 	}, s.handleGetArtifact)
-
-	// mythic_get_operation_artifacts - Get artifacts for operation
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_get_operation_artifacts",
-		Description: "Get artifacts filtered by operation",
-	}, s.handleGetOperationArtifacts)
 
 	// mythic_get_host_artifacts - Get artifacts for host
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -107,10 +95,6 @@ type getCredentialArgs struct {
 	CredentialID int `json:"credential_id" jsonschema:"ID of the credential to retrieve"`
 }
 
-type getOperationCredentialsArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"Operation ID to filter credentials"`
-}
-
 type createCredentialArgs struct {
 	Type       string  `json:"type" jsonschema:"Credential type (plaintext/hash/key/ticket/etc.)"`
 	Account    string  `json:"account" jsonschema:"Account/username"`
@@ -140,10 +124,6 @@ type getArtifactArgs struct {
 	ArtifactID int `json:"artifact_id" jsonschema:"ID of the artifact to retrieve"`
 }
 
-type getOperationArtifactsArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"Operation ID to filter artifacts"`
-}
-
 type getHostArtifactsArgs struct {
 	Host string `json:"host" jsonschema:"Hostname to filter artifacts"`
 }
@@ -156,7 +136,7 @@ type createArtifactArgs struct {
 	Artifact     string  `json:"artifact" jsonschema:"The artifact (file path/registry key/etc.)"`
 	BaseArtifact *string `json:"base_artifact,omitempty" jsonschema:"Base artifact for pattern matching"`
 	Host         *string `json:"host,omitempty" jsonschema:"Hostname where artifact was observed"`
-	TaskID       *int    `json:"task_id,omitempty" jsonschema:"Task ID that created this artifact"`
+	TaskID       *int    `json:"task_id,omitempty" jsonschema:"Task display_id (the number shown in the Mythic UI) that created this artifact"`
 }
 
 type updateArtifactArgs struct {
@@ -176,6 +156,12 @@ func (s *Server) handleGetCredentials(ctx context.Context, req *mcp.CallToolRequ
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	credentials = filterByOperationID(credentials, s.scopedOperationID(), func(cred *types.Credential) int {
+		if cred == nil {
+			return 0
+		}
+		return cred.OperationID
+	})
 
 	data, err := json.MarshalIndent(credentials, "", "  ")
 	if err != nil {
@@ -197,6 +183,9 @@ func (s *Server) handleGetCredential(ctx context.Context, req *mcp.CallToolReque
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	if err := s.validateCredentialOperation(credential); err != nil {
+		return nil, nil, err
+	}
 
 	data, err := json.MarshalIndent(credential, "", "  ")
 	if err != nil {
@@ -210,27 +199,6 @@ func (s *Server) handleGetCredential(ctx context.Context, req *mcp.CallToolReque
 			},
 		},
 	}, credential, nil
-}
-
-// handleGetOperationCredentials retrieves credentials for an operation
-func (s *Server) handleGetOperationCredentials(ctx context.Context, req *mcp.CallToolRequest, args getOperationCredentialsArgs) (*mcp.CallToolResult, any, error) {
-	credentials, err := s.mythicClient.GetCredentialsByOperation(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	data, err := json.MarshalIndent(credentials, "", "  ")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{
-				Text: fmt.Sprintf("Credentials for operation %d (%d total):\n\n%s", args.OperationID, len(credentials), string(data)),
-			},
-		},
-	}, wrapList(credentials), nil
 }
 
 // handleCreateCredential creates a new credential
@@ -305,15 +273,15 @@ func (s *Server) handleDeleteCredential(ctx context.Context, req *mcp.CallToolRe
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully deleted credential %d", args.CredentialID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully deleted credential %d", args.CredentialID),
 			},
-		}, map[string]interface{}{
-			"credential_id": args.CredentialID,
-			"success":       true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"credential_id": args.CredentialID,
+		"success":       true,
+	}, nil
 }
 
 // Tool handlers for artifacts
@@ -324,6 +292,12 @@ func (s *Server) handleGetArtifacts(ctx context.Context, req *mcp.CallToolReques
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	artifacts = filterByOperationID(artifacts, s.scopedOperationID(), func(a *types.Artifact) int {
+		if a == nil {
+			return 0
+		}
+		return a.OperationID
+	})
 
 	data, err := json.MarshalIndent(artifacts, "", "  ")
 	if err != nil {
@@ -345,6 +319,9 @@ func (s *Server) handleGetArtifact(ctx context.Context, req *mcp.CallToolRequest
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	if err := s.validateArtifactOperation(artifact); err != nil {
+		return nil, nil, err
+	}
 
 	data, err := json.MarshalIndent(artifact, "", "  ")
 	if err != nil {
@@ -360,33 +337,18 @@ func (s *Server) handleGetArtifact(ctx context.Context, req *mcp.CallToolRequest
 	}, artifact, nil
 }
 
-// handleGetOperationArtifacts retrieves artifacts for an operation
-func (s *Server) handleGetOperationArtifacts(ctx context.Context, req *mcp.CallToolRequest, args getOperationArtifactsArgs) (*mcp.CallToolResult, any, error) {
-	artifacts, err := s.mythicClient.GetArtifactsByOperation(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	data, err := json.MarshalIndent(artifacts, "", "  ")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{
-				Text: fmt.Sprintf("Artifacts for operation %d (%d total):\n\n%s", args.OperationID, len(artifacts), string(data)),
-			},
-		},
-	}, wrapList(artifacts), nil
-}
-
 // handleGetHostArtifacts retrieves artifacts for a host
 func (s *Server) handleGetHostArtifacts(ctx context.Context, req *mcp.CallToolRequest, args getHostArtifactsArgs) (*mcp.CallToolResult, any, error) {
 	artifacts, err := s.mythicClient.GetArtifactsByHost(ctx, args.Host)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	artifacts = filterByOperationID(artifacts, s.scopedOperationID(), func(a *types.Artifact) int {
+		if a == nil {
+			return 0
+		}
+		return a.OperationID
+	})
 
 	data, err := json.MarshalIndent(artifacts, "", "  ")
 	if err != nil {
@@ -408,6 +370,12 @@ func (s *Server) handleGetArtifactsByType(ctx context.Context, req *mcp.CallTool
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	artifacts = filterByOperationID(artifacts, s.scopedOperationID(), func(a *types.Artifact) int {
+		if a == nil {
+			return 0
+		}
+		return a.OperationID
+	})
 
 	data, err := json.MarshalIndent(artifacts, "", "  ")
 	if err != nil {
@@ -485,13 +453,13 @@ func (s *Server) handleDeleteArtifact(ctx context.Context, req *mcp.CallToolRequ
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully deleted artifact %d", args.ArtifactID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully deleted artifact %d", args.ArtifactID),
 			},
-		}, map[string]interface{}{
-			"artifact_id": args.ArtifactID,
-			"success":     true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"artifact_id": args.ArtifactID,
+		"success":     true,
+	}, nil
 }

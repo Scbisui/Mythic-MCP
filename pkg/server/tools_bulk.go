@@ -20,7 +20,7 @@ func (s *Server) registerBulkTools() {
 		Description: "Issue the same command to multiple callbacks in parallel. Useful for " +
 			"running enumeration commands (ps, ifconfig, ls) across many agents simultaneously. " +
 			"Returns results for each callback including successes and failures. " +
-			"Maximum " + fmt.Sprintf("%d", maxBulkCallbacks) + " callbacks per call.",
+			"Maximum 50 callbacks per call.",
 	}, s.handleIssueTaskBulk)
 
 	// mythic_get_tasks_batch - Retrieve multiple tasks by display IDs
@@ -34,7 +34,7 @@ func (s *Server) registerBulkTools() {
 	// mythic_search_tasks - Search/filter tasks across callbacks
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_search_tasks",
-		Description: "Search for tasks across all callbacks with flexible filters. " +
+		Description: "Search for tasks across all callbacks in the server's pinned operation with flexible filters. " +
 			"Filter by command name, status, callback, or any combination. " +
 			"Useful for reviewing operations, finding specific command executions, " +
 			"or checking completion status of multiple tasks.",
@@ -57,7 +57,7 @@ type getTasksBatchArgs struct {
 type searchTasksArgs struct {
 	Command    string `json:"command,omitempty" jsonschema:"Filter by command name (exact match, e.g. 'shell', 'ps')."`
 	Status     string `json:"status,omitempty" jsonschema:"Filter by task status: submitted, processing, processed, completed, error."`
-	CallbackID int    `json:"callback_id,omitempty" jsonschema:"Filter by callback display_id. If omitted, searches across all callbacks."`
+	CallbackID int    `json:"callback_id,omitempty" jsonschema:"Filter by callback display_id. If omitted, searches across all callbacks in the pinned operation."`
 	Limit      int    `json:"limit,omitempty" jsonschema:"Maximum number of tasks to return (default 50, max 200)."`
 }
 
@@ -155,10 +155,21 @@ func (s *Server) handleGetTasksBatch(ctx context.Context, req *mcp.CallToolReque
 		return nil, nil, fmt.Errorf("at least one task_id is required")
 	}
 
+	opID, err := s.requireScopedOperationID("tasks")
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+
 	tasks, err := s.mythicClient.GetTasksByDisplayIDs(ctx, args.TaskIDs)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	tasks = filterByOperationID(tasks, opID, func(task *mythic.Task) int {
+		if task == nil {
+			return 0
+		}
+		return task.OperationID
+	})
 
 	data, err := json.MarshalIndent(tasks, "", "  ")
 	if err != nil {
@@ -205,7 +216,11 @@ func (s *Server) handleSearchTasks(ctx context.Context, req *mcp.CallToolRequest
 	}
 
 	// Use GraphQL directly for flexible filtering
-	tasks, err := s.searchTasksGraphQL(ctx, args.Command, args.Status, args.CallbackID, limit)
+	operationID, err := s.requireOperationID(ctx, 0)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+	tasks, err := s.searchTasksGraphQL(ctx, operationID, args.Command, args.Status, args.CallbackID, limit)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -238,9 +253,14 @@ func (s *Server) handleSearchTasks(ctx context.Context, req *mcp.CallToolRequest
 // searchTasksGraphQL builds a dynamic GraphQL query based on the provided filters.
 // This is implemented at the MCP layer rather than the SDK because the hasura-style
 // dynamic where clause composition doesn't map cleanly to the SDK's typed approach.
-func (s *Server) searchTasksGraphQL(ctx context.Context, command, status string, callbackDisplayID, limit int) ([]map[string]interface{}, error) {
-	// Build the where clause dynamically
-	where := make(map[string]interface{})
+func (s *Server) searchTasksGraphQL(ctx context.Context, operationID int, command, status string, callbackDisplayID, limit int) ([]map[string]interface{}, error) {
+	if operationID <= 0 {
+		return nil, fmt.Errorf("permission denied: no operation is pinned for this server; refusing unscoped task search")
+	}
+	// Build the where clause dynamically. Always scope to the pinned operation.
+	where := map[string]interface{}{
+		"operation_id": map[string]interface{}{"_eq": operationID},
+	}
 
 	if command != "" {
 		where["command_name"] = map[string]interface{}{"_eq": command}
@@ -252,6 +272,9 @@ func (s *Server) searchTasksGraphQL(ctx context.Context, command, status string,
 		// Need to resolve display_id to internal callback_id
 		callback, err := s.mythicClient.GetCallbackByID(ctx, callbackDisplayID)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.validateCallbackOperation(callback); err != nil {
 			return nil, err
 		}
 		where["callback_id"] = map[string]interface{}{"_eq": callback.ID}
@@ -271,6 +294,7 @@ func (s *Server) searchTasksGraphQL(ctx context.Context, command, status string,
 			timestamp
 			callback_id
 			operator_id
+			operation_id
 			response_count
 			callback {
 				display_id
@@ -300,6 +324,10 @@ func (s *Server) searchTasksGraphQL(ctx context.Context, command, status string,
 		if !ok {
 			continue
 		}
+		op, ok := taskRowOperationID(task)
+		if !ok || op <= 0 || op != operationID {
+			continue
+		}
 		// Enrich with callback display_id for convenience
 		if cb, ok := task["callback"].(map[string]interface{}); ok {
 			task["callback_display_id"] = cb["display_id"]
@@ -309,4 +337,22 @@ func (s *Server) searchTasksGraphQL(ctx context.Context, command, status string,
 	}
 
 	return tasks, nil
+}
+
+// taskRowOperationID extracts a task row's operation_id from raw GraphQL data.
+// Missing or non-numeric values return ok=false so callers fail closed.
+func taskRowOperationID(task map[string]interface{}) (int, bool) {
+	switch v := task["operation_id"].(type) {
+	case float64:
+		return int(v), true
+	case int:
+		return v, true
+	case int64:
+		return int(v), true
+	case json.Number:
+		i, err := v.Int64()
+		return int(i), err == nil
+	default:
+		return 0, false
+	}
 }

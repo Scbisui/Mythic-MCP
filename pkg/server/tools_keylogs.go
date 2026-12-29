@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
 
 // registerKeylogsTools registers keylogger data MCP tools
@@ -13,29 +14,19 @@ func (s *Server) registerKeylogsTools() {
 	// mythic_get_keylogs - List all keylogs
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_keylogs",
-		Description: "Get all keylogger data captured across all operations",
+		Description: "Get all keylogger data captured in the server's pinned operation",
 	}, s.handleGetKeylogs)
-
-	// mythic_get_keylogs_by_operation - List keylogs by operation
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_get_keylogs_by_operation",
-		Description: "Get all keylogger data captured in a specific operation",
-	}, s.handleGetKeylogsByOperation)
 
 	// mythic_get_keylogs_by_callback - List keylogs by callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_keylogs_by_callback",
-		Description: "Get all keylogger data captured by a specific callback",
+		Description: "Get all keylogger data captured by a specific callback in the server's pinned operation",
 	}, s.handleGetKeylogsByCallback)
 }
 
 // Tool argument types for keylog tools
 
 type getKeylogsArgs struct{}
-
-type getKeylogsByOperationArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"ID of the operation"`
-}
 
 type getKeylogsByCallbackArgs struct {
 	CallbackID int `json:"callback_id" jsonschema:"Callback display_id (the number shown in the Mythic UI, not the internal database id)"`
@@ -49,6 +40,12 @@ func (s *Server) handleGetKeylogs(ctx context.Context, req *mcp.CallToolRequest,
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	keylogs = filterByOperationID(keylogs, s.scopedOperationID(), func(k *types.Keylog) int {
+		if k == nil {
+			return 0
+		}
+		return k.OperationID
+	})
 
 	data, err := json.MarshalIndent(keylogs, "", "  ")
 	if err != nil {
@@ -73,46 +70,6 @@ func (s *Server) handleGetKeylogs(ctx context.Context, req *mcp.CallToolRequest,
 	}, wrapList(keylogs), nil
 }
 
-// handleGetKeylogsByOperation retrieves keylogs for an operation
-func (s *Server) handleGetKeylogsByOperation(ctx context.Context, req *mcp.CallToolRequest, args getKeylogsByOperationArgs) (*mcp.CallToolResult, any, error) {
-	keylogs, err := s.mythicClient.GetKeylogsByOperation(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	data, err := json.MarshalIndent(keylogs, "", "  ")
-	if err != nil {
-		return nil, nil, err
-	}
-
-	// Build summary by user
-	userMap := make(map[string]int)
-	totalKeystrokes := 0
-	for _, keylog := range keylogs {
-		userMap[keylog.User]++
-		totalKeystrokes += len(keylog.Keystrokes)
-	}
-
-	summary := fmt.Sprintf("Keylogs in operation %d (%d entries, ~%d keystrokes):\n\n",
-		args.OperationID, len(keylogs), totalKeystrokes)
-
-	if len(userMap) > 0 {
-		summary += "Breakdown by user:\n"
-		for user, count := range userMap {
-			summary += fmt.Sprintf("  - %s: %d keylog(s)\n", user, count)
-		}
-		summary += "\n"
-	}
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{
-				Text: fmt.Sprintf("%sFull details:\n\n%s", summary, string(data)),
-			},
-		},
-	}, wrapList(keylogs), nil
-}
-
 // handleGetKeylogsByCallback retrieves keylogs for a callback
 func (s *Server) handleGetKeylogsByCallback(ctx context.Context, req *mcp.CallToolRequest, args getKeylogsByCallbackArgs) (*mcp.CallToolResult, any, error) {
 	// Args are callback display_id; SDK keylog queries filter on task.callback_id
@@ -121,11 +78,20 @@ func (s *Server) handleGetKeylogsByCallback(ctx context.Context, req *mcp.CallTo
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	if err := s.validateCallbackOperation(callback); err != nil {
+		return nil, nil, err
+	}
 
 	keylogs, err := s.mythicClient.GetKeylogsByCallback(ctx, callback.ID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	keylogs = filterByOperationID(keylogs, s.scopedOperationID(), func(k *types.Keylog) int {
+		if k == nil {
+			return 0
+		}
+		return k.OperationID
+	})
 
 	data, err := json.MarshalIndent(keylogs, "", "  ")
 	if err != nil {

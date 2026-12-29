@@ -14,8 +14,9 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
+	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"text/template"
 )
@@ -45,6 +46,7 @@ type Category struct {
 	Slug        string // filename without extension
 	Title       string
 	Description string
+	Note        string
 	Tools       []Tool
 }
 
@@ -54,30 +56,39 @@ type Category struct {
 
 var fileMeta = map[string]struct{ title, desc string }{
 	"tools_auth":                  {"Authentication", "Login, logout, API token lifecycle, session management."},
-	"tools_operations":            {"Operations", "Operation (campaign) CRUD, event logging, global settings."},
-	"tools_operators":             {"Operators", "User account management, preferences, secrets, invite links."},
+	"tools_bulk":                  {"Bulk Operations", "Bulk tasking, batch task retrieval, and task search."},
 	"tools_callbacks":             {"Callbacks", "Active agent sessions — list, update, P2P edges, tokens."},
 	"tools_tasks":                 {"Tasks & Responses", "Issue commands to agents, read output, wait for completion, OPSEC bypass."},
 	"tools_payloads":              {"Payloads", "Build, download, manage, and inspect agent payload binaries."},
 	"tools_payload_discovery":     {"Payload Discovery", "Introspect build parameters, C2 profile parameters, and available commands for each payload type."},
-	"tools_c2profiles":            {"C2 Profiles", "C2 profile lifecycle — start/stop listeners, IOCs, sample messages, configuration."},
+	"tools_c2profiles":            {"C2 Profiles", "C2 profile definitions, instances, IOCs, sample messages, and configuration discovery."},
 	"tools_commands":              {"Commands", "Command schema and parameter introspection."},
 	"tools_files":                 {"Files", "Upload, download, preview, and bulk-export files."},
 	"tools_credentials_artifacts": {"Credentials & Artifacts", "Credential store and artifact (IOC / forensic evidence) tracking."},
-	"tools_attack":                {"MITRE ATT&CK", "Technique lookup, task/command/operation mapping."},
+	"tools_attack":                {"MITRE ATT&CK", "Technique lookup and task/command mapping."},
 	"tools_hosts":                 {"Hosts", "Host inventory, network topology mapping."},
 	"tools_processes":             {"Processes", "Process enumeration and tree views."},
 	"tools_screenshots":           {"Screenshots", "Screenshot capture timeline, thumbnails, downloads."},
-	"tools_keylogs":               {"Keylogs", "Keylogger data retrieval by operation or callback."},
+	"tools_keylogs":               {"Keylogs", "Keylogger data retrieval by callback."},
 	"tools_tags":                  {"Tags", "Flexible tagging system for any Mythic object."},
 	"tools_documentation":         {"Documentation", "Browse installed agent and C2 profile documentation."},
+}
+
+// categoryNotes adds conceptual documentation that is not derived from a
+// single tool description.
+var categoryNotes = map[string]string{
+	"tools_auth": `!!! note "Authentication modes"
+    - **API token mode (` + "`MYTHIC_API_TOKEN=mtk_…`" + `):** token-only; no ` + "`mythic_login`" + ` is needed or allowed. Mythic 4 API tokens are bound to one operation by the Mythic server. Recommended production setup: ` + "`MYTHIC_API_TOKEN=mtk_…`" + ` plus ` + "`MYTHIC_EXPECTED_OPERATION`" + `.
+    - **JWT in ` + "`MYTHIC_API_TOKEN`" + `:** accepted for API compatibility, but JWTs are not server-bound to an operation. Pair with ` + "`MYTHIC_EXPECTED_OPERATION`" + ` so MCP operation scoping enforces single-operation isolation.
+    - **Username/password mode:** call ` + "`mythic_login`" + ` (or configure ` + "`MYTHIC_USERNAME`" + `/` + "`MYTHIC_PASSWORD`" + `). Requires ` + "`MYTHIC_EXPECTED_OPERATION`" + ` for strict single-operation isolation.
+    - ` + "`mythic_is_authenticated`" + ` validates credentials/API token via whoami and returns ` + "`authenticated`" + ` or ` + "`not authenticated`" + ` without leaking secrets. ` + "`mythic_get_current_user`" + ` always reports the server's pinned operation. ` + "`mythic_create_api_token`" + ` defaults ` + "`operator_id`" + ` to the pinned user and requires admin to target another operator; ` + "`mythic_delete_api_token`" + ` verifies token operation and ownership before deletion.
+    - In token mode, ` + "`mythic_logout`" + ` and ` + "`mythic_refresh_token`" + ` are unsupported; rotate the token in Mythic and restart the server.`,
 }
 
 // navSlug maps file stems to the nav slug used in mkdocs.yml.
 var navSlug = map[string]string{
 	"tools_auth":                  "authentication",
-	"tools_operations":            "operations",
-	"tools_operators":             "operators",
+	"tools_bulk":                  "bulk-operations",
 	"tools_callbacks":             "callbacks",
 	"tools_tasks":                 "tasks",
 	"tools_payloads":              "payloads",
@@ -135,11 +146,12 @@ func extractTools(path string) ([]Tool, error) {
 					Required: true,
 				}
 				if field.Tag != nil {
-					p.JSONName = extractTag(field.Tag.Value, "json")
-					p.Description = extractTag(field.Tag.Value, "jsonschema")
-					if strings.Contains(field.Tag.Value, "omitempty") {
+					jsonTag := extractTag(field.Tag.Value, "json")
+					p.JSONName = strings.Split(jsonTag, ",")[0]
+					if strings.Contains(jsonTag, "omitempty") {
 						p.Required = false
 					}
+					p.Description = extractTag(field.Tag.Value, "jsonschema")
 				}
 				if p.JSONName == "" || p.JSONName == "-" {
 					p.JSONName = strings.ToLower(p.Name)
@@ -240,16 +252,12 @@ func stringVal(expr ast.Expr) string {
 	return ""
 }
 
-var tagRe = regexp.MustCompile(`(\w+):"([^"]*)"`)
-
 func extractTag(raw, key string) string {
-	for _, m := range tagRe.FindAllStringSubmatch(raw, -1) {
-		if m[1] == key {
-			parts := strings.Split(m[2], ",")
-			return parts[0]
-		}
+	tag, err := strconv.Unquote(raw)
+	if err != nil {
+		return ""
 	}
-	return ""
+	return reflect.StructTag(tag).Get(key)
 }
 
 func typeString(expr ast.Expr) string {
@@ -285,6 +293,10 @@ var mdTemplate = template.Must(template.New("tool-page").Funcs(template.FuncMap{
 
 {{ .Description }}
 
+{{ if .Note -}}
+{{ .Note }}
+
+{{ end -}}
 !!! info "Auto-generated"
     This page is **generated from source code** by the schema extractor.
     Do not edit by hand — changes will be overwritten.
@@ -336,6 +348,9 @@ func main() {
 	totalTools := 0
 
 	for _, path := range matches {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
 		stem := strings.TrimSuffix(filepath.Base(path), ".go")
 		meta, ok := fileMeta[stem]
 		if !ok {
@@ -357,6 +372,7 @@ func main() {
 			Slug:        slug,
 			Title:       meta.title,
 			Description: meta.desc,
+			Note:        categoryNotes[stem],
 			Tools:       tools,
 		}
 		allCategories = append(allCategories, cat)

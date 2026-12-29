@@ -14,189 +14,201 @@ import (
 func TestE2E_Attack_GetAttackTechniques(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Get all attack techniques
 	result, err := setup.CallMCPTool("mythic_get_attack_techniques", map[string]interface{}{})
 	require.NoError(t, err)
-	require.NotNil(t, result)
+	content := requireContentList(t, result, "mythic_get_attack_techniques")
+	require.NotEmpty(t, content, "expected at least one MITRE ATT&CK technique")
 
-	// Result should be an array
-	content, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
-	t.Logf("Total MITRE ATT&CK techniques: %d", len(content))
+	first := itemMap(content, 0)
+	require.NotNil(t, first)
+	assert.NotZero(t, mapInt(first, "id"))
+	assert.NotEmpty(t, mapString(first, "t_num"))
+	assert.NotEmpty(t, mapString(first, "name"))
+	logEvidence(t, "mythic_get_attack_techniques",
+		"count", len(content),
+		"first_id", mapInt(first, "id"),
+		"first_tnum", mapString(first, "t_num"),
+		"first_name", mapString(first, "name"),
+		"first_tactic", mapString(first, "tactic"),
+		"first_os", mapString(first, "os"))
 }
 
 // TestE2E_Attack_GetAttackTechniqueByID tests getting specific technique by ID
 func TestE2E_Attack_GetAttackTechniqueByID(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Get all techniques first
 	techniques, err := setup.MythicClient.GetAttackTechniques(setup.Ctx)
 	require.NoError(t, err)
+	require.NotEmpty(t, techniques, "no MITRE ATT&CK techniques available")
+	technique := techniques[0]
 
-	if len(techniques) == 0 {
-		if e2eStrictMode() {
-			require.FailNow(t, "No MITRE ATT&CK techniques available to test")
-		}
-		t.Logf("No MITRE ATT&CK techniques available")
-		return
-	}
-
-	attackID := techniques[0].ID
-
-	// Get specific technique by ID
 	result, err := setup.CallMCPTool("mythic_get_attack_technique_by_id", map[string]interface{}{
-		"attack_id": attackID,
+		"attack_id": technique.ID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, result)
-
-	t.Logf("Retrieved technique ID %d", attackID)
+	meta := requireMetadataMap(t, result, "mythic_get_attack_technique_by_id")
+	assert.Equal(t, technique.ID, mapInt(meta, "id"))
+	assert.Equal(t, technique.TNum, mapString(meta, "t_num"))
+	assert.Equal(t, technique.Name, mapString(meta, "name"))
+	logEvidence(t, "mythic_get_attack_technique_by_id",
+		"attack_id", mapInt(meta, "id"),
+		"t_num", mapString(meta, "t_num"),
+		"name", mapString(meta, "name"),
+		"tactic", mapString(meta, "tactic"),
+		"os", mapString(meta, "os"))
 }
 
 // TestE2E_Attack_GetAttackTechniqueByTNum tests getting technique by T-number
 func TestE2E_Attack_GetAttackTechniqueByTNum(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Get all techniques first to find a valid T-number
 	techniques, err := setup.MythicClient.GetAttackTechniques(setup.Ctx)
 	require.NoError(t, err)
+	require.NotEmpty(t, techniques, "no MITRE ATT&CK techniques available")
+	technique := techniques[0]
+	require.NotEmpty(t, technique.TNum)
 
-	if len(techniques) == 0 {
-		if e2eStrictMode() {
-			require.FailNow(t, "No MITRE ATT&CK techniques available to test")
-		}
-		t.Logf("No MITRE ATT&CK techniques available")
-		return
-	}
-
-	tNum := techniques[0].TNum
-
-	// Get technique by T-number
 	result, err := setup.CallMCPTool("mythic_get_attack_technique_by_tnum", map[string]interface{}{
-		"t_number": tNum,
+		"t_number": technique.TNum,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, result)
-
-	t.Logf("Retrieved technique %s", tNum)
+	meta := requireMetadataMap(t, result, "mythic_get_attack_technique_by_tnum")
+	assert.Equal(t, technique.TNum, mapString(meta, "t_num"))
+	assert.Equal(t, technique.ID, mapInt(meta, "id"))
+	logEvidence(t, "mythic_get_attack_technique_by_tnum",
+		"t_number", technique.TNum,
+		"attack_id", mapInt(meta, "id"),
+		"name", mapString(meta, "name"),
+		"tactic", mapString(meta, "tactic"))
 }
 
 // TestE2E_Attack_GetAttackByTask tests getting techniques used by a task
 func TestE2E_Attack_GetAttackByTask(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Get a task with MITRE mappings
-	callbacks, ok := requireCallbacksOrReturn(t, setup, 1)
-	if !ok {
-		return
-	}
-	callbackID := callbacks[0].DisplayID
-	tasks, err := setup.MythicClient.GetTasksForCallback(setup.Ctx, callbackID, 10)
-	require.NoError(t, err)
+	cb, task := selectCallbackWithTasks(t, setup)
+	require.NotNil(t, cb)
+	require.NotNil(t, task)
 
-	if len(tasks) == 0 {
-		if e2eStrictMode() {
-			require.FailNow(t, "No tasks available to test")
-		}
-		t.Logf("No tasks available; cannot test attack-by-task")
-		return
-	}
-
-	// Get task first to get internal ID
-	task, err := setup.MythicClient.GetTask(setup.Ctx, tasks[0].DisplayID)
-	require.NoError(t, err)
-
-	// Get attack techniques for task
 	result, err := setup.CallMCPTool("mythic_get_attack_by_task", map[string]interface{}{
-		"task_id": task.ID,
+		"task_id": task.DisplayID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, result)
+	content := requireContentList(t, result, "mythic_get_attack_by_task")
 
-	content, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
-	t.Logf("MITRE techniques for task %d: %d", task.DisplayID, len(content))
+	addedMapping := false
+	if len(content) == 0 {
+		techniques, terr := setup.MythicClient.GetAttackTechniques(setup.Ctx)
+		require.NoError(t, terr)
+		require.NotEmpty(t, techniques)
+		tech := techniques[0]
+		addRes, aerr := setup.CallMCPTool("mythic_add_mitre_attack_to_task", map[string]interface{}{
+			"task_id":      task.DisplayID,
+			"technique_id": tech.TNum,
+		})
+		require.NoError(t, aerr, "mythic_add_mitre_attack_to_task should succeed")
+		addMeta := requireMetadataMap(t, addRes, "mythic_add_mitre_attack_to_task")
+		assert.True(t, mapBool(addMeta, "success"))
+		logEvidence(t, "mythic_add_mitre_attack_to_task",
+			"task_id", task.DisplayID,
+			"technique_id", tech.TNum,
+			"success", mapBool(addMeta, "success"))
+		addedMapping = true
+
+		result, err = setup.CallMCPTool("mythic_get_attack_by_task", map[string]interface{}{
+			"task_id": task.DisplayID,
+		})
+		require.NoError(t, err)
+		content = requireContentList(t, result, "mythic_get_attack_by_task")
+	}
+	require.NotEmpty(t, content, "task %d should have at least one MITRE mapping", task.DisplayID)
+	first := itemMap(content, 0)
+	require.NotNil(t, first)
+	assert.NotZero(t, mapInt(first, "attack_id"))
+	assert.Equal(t, task.ID, mapInt(first, "task_id"))
+	logEvidence(t, "mythic_get_attack_by_task",
+		"callback", cb.DisplayID,
+		"task_display_id", task.DisplayID,
+		"task_internal_id", task.ID,
+		"added_mapping", addedMapping,
+		"count", len(content),
+		"first_attack_id", mapInt(first, "attack_id"),
+		"first_task_id", mapInt(first, "task_id"))
 }
 
 // TestE2E_Attack_GetAttackByCommand tests getting techniques for a command
 func TestE2E_Attack_GetAttackByCommand(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Get commands first
-	commands, err := setup.MythicClient.GetCommands(setup.Ctx)
-	require.NoError(t, err)
-
-	if len(commands) == 0 {
-		if e2eStrictMode() {
-			require.FailNow(t, "No commands available to test")
+	const q = `query FirstAttackCommand {
+		attackcommand(limit: 1) {
+			id
+			attack_id
+			command_id
 		}
-		t.Logf("No commands available; cannot test attack-by-command")
-		return
-	}
+	}`
+	raw, err := setup.MythicClient.ExecuteRawGraphQL(setup.Ctx, q, nil)
+	require.NoError(t, err)
+	rows, ok := raw["attackcommand"].([]interface{})
+	require.True(t, ok, "expected attackcommand rows")
+	require.NotEmpty(t, rows, "expected at least one attackcommand mapping in Mythic")
+	row, _ := rows[0].(map[string]interface{})
+	require.NotNil(t, row)
+	commandID, _ := row["command_id"].(float64)
+	attackID, _ := row["attack_id"].(float64)
+	require.NotZero(t, int(commandID))
 
-	commandID := commands[0].ID
-
-	// Get attack techniques for command
 	result, err := setup.CallMCPTool("mythic_get_attack_by_command", map[string]interface{}{
-		"command_id": commandID,
+		"command_id": int(commandID),
 	})
 	require.NoError(t, err)
-	require.NotNil(t, result)
-
-	content, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
-	t.Logf("MITRE techniques for command %d (%s): %d", commandID, commands[0].Cmd, len(content))
-}
-
-// TestE2E_Attack_GetAttacksByOperation tests getting all techniques used in operation
-func TestE2E_Attack_GetAttacksByOperation(t *testing.T) {
-	setup := SetupE2ETest(t)
-
-	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
-	if !ok {
-		return
-	}
-
-	// Get attack techniques for operation
-	result, err := setup.CallMCPTool("mythic_get_attacks_by_operation", map[string]interface{}{
-		"operation_id": operationID,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, result)
-
-	content, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
-	t.Logf("MITRE techniques used in operation %d: %d", operationID, len(content))
+	content := requireContentList(t, result, "mythic_get_attack_by_command")
+	require.NotEmpty(t, content, "command %d should have at least one MITRE mapping", int(commandID))
+	assert.True(t, listContainsIntField(content, "attack_id", int(attackID)),
+		"expected attack_id %d in mapping list", int(attackID))
+	first := itemMap(content, 0)
+	assert.Equal(t, int(commandID), mapInt(first, "command_id"))
+	logEvidence(t, "mythic_get_attack_by_command",
+		"command_id", int(commandID),
+		"expected_attack_id", int(attackID),
+		"count", len(content),
+		"first_attack_id", mapInt(first, "attack_id"))
 }
 
 // TestE2E_Attack_ErrorHandling tests error scenarios
 func TestE2E_Attack_ErrorHandling(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Test getting non-existent technique by ID
 	_, err := setup.CallMCPTool("mythic_get_attack_technique_by_id", map[string]interface{}{
 		"attack_id": 999999,
 	})
-	assert.Error(t, err, "Expected error when getting non-existent technique")
+	assertToolError(t, "mythic_get_attack_technique_by_id", err, "not_found")
 
-	// Test getting technique with invalid T-number
 	_, err = setup.CallMCPTool("mythic_get_attack_technique_by_tnum", map[string]interface{}{
 		"t_number": "T99999",
 	})
-	assert.Error(t, err, "Expected error when getting invalid T-number")
+	assertToolError(t, "mythic_get_attack_technique_by_tnum", err, "not_found")
 
-	// Test getting attacks for non-existent task
 	_, err = setup.CallMCPTool("mythic_get_attack_by_task", map[string]interface{}{
 		"task_id": 999999,
 	})
-	assert.Error(t, err, "Expected error when getting attacks for non-existent task")
+	assertToolError(t, "mythic_get_attack_by_task", err, "not_found")
 
-	// Test getting attacks for non-existent command
+	// GetAttackByCommand has no explicit existence check in Mythic; it returns an
+	// empty mapping list for an unknown command. Verify that contract explicitly.
 	result, err := setup.CallMCPTool("mythic_get_attack_by_command", map[string]interface{}{
 		"command_id": 999999,
 	})
-	if err == nil {
-		require.NotNil(t, result)
+	if err != nil {
+		assertToolError(t, "mythic_get_attack_by_command", err, "")
+	} else {
+		content := requireContentList(t, result, "mythic_get_attack_by_command")
+		assert.Empty(t, content)
+		logEvidence(t, "mythic_get_attack_by_command",
+			"command_id", 999999,
+			"error_class", "none",
+			"count", len(content),
+			"behavior", "empty_mapping_list")
 	}
 }
 
@@ -204,83 +216,75 @@ func TestE2E_Attack_ErrorHandling(t *testing.T) {
 func TestE2E_Attack_FullWorkflow(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Workflow: Get all techniques → Get specific technique → Get usage in operation
-
-	// 1. Get all MITRE techniques
-	allTechniquesResult, err := setup.CallMCPTool("mythic_get_attack_techniques", map[string]interface{}{})
+	allResult, err := setup.CallMCPTool("mythic_get_attack_techniques", map[string]interface{}{})
 	require.NoError(t, err)
-	require.NotNil(t, allTechniquesResult)
+	allContent := requireContentList(t, allResult, "mythic_get_attack_techniques")
+	require.NotEmpty(t, allContent)
 
-	// Get techniques to work with
 	techniques, err := setup.MythicClient.GetAttackTechniques(setup.Ctx)
 	require.NoError(t, err)
-
-	if len(techniques) == 0 {
-		if e2eStrictMode() {
-			require.FailNow(t, "No MITRE techniques available for full workflow test")
-		}
-		t.Logf("No MITRE techniques available; cannot run full workflow")
-		return
-	}
-
+	require.NotEmpty(t, techniques)
 	technique := techniques[0]
 
-	// 2. Get specific technique by ID
-	techniqueByIDResult, err := setup.CallMCPTool("mythic_get_attack_technique_by_id", map[string]interface{}{
+	byIDResult, err := setup.CallMCPTool("mythic_get_attack_technique_by_id", map[string]interface{}{
 		"attack_id": technique.ID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, techniqueByIDResult)
+	byIDMeta := requireMetadataMap(t, byIDResult, "mythic_get_attack_technique_by_id")
+	assert.Equal(t, technique.TNum, mapString(byIDMeta, "t_num"))
 
-	// 3. Get specific technique by T-number
-	techniqueByTNumResult, err := setup.CallMCPTool("mythic_get_attack_technique_by_tnum", map[string]interface{}{
+	byTNumResult, err := setup.CallMCPTool("mythic_get_attack_technique_by_tnum", map[string]interface{}{
 		"t_number": technique.TNum,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, techniqueByTNumResult)
+	byTNumMeta := requireMetadataMap(t, byTNumResult, "mythic_get_attack_technique_by_tnum")
+	assert.Equal(t, technique.ID, mapInt(byTNumMeta, "id"))
 
-	// 4. Get current operation
-	me, err := setup.MythicClient.GetMe(setup.Ctx)
-	require.NoError(t, err)
-
-	if me.CurrentOperation != nil {
-		// 5. Get all techniques used in operation
-		operationTechniquesResult, err := setup.CallMCPTool("mythic_get_attacks_by_operation", map[string]interface{}{
-			"operation_id": me.CurrentOperation.ID,
-		})
-		require.NoError(t, err)
-		require.NotNil(t, operationTechniquesResult)
-	}
-
-	t.Logf("Workflow complete for MITRE technique %s (%s)", technique.TNum, technique.Name)
+	logEvidence(t, "attack_full_workflow",
+		"listed", len(allContent),
+		"attack_id", technique.ID,
+		"t_num", mapString(byIDMeta, "t_num"),
+		"by_tnum_id", mapInt(byTNumMeta, "id"),
+		"name", mapString(byTNumMeta, "name"),
+		"tactic", mapString(byTNumMeta, "tactic"))
 }
 
-// TestE2E_Attack_TechniqueDetails tests detailed technique information
+// TestE2E_Attack_TechniqueDetails tests detailed technique information via MCP tools
 func TestE2E_Attack_TechniqueDetails(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Get all techniques
 	techniques, err := setup.MythicClient.GetAttackTechniques(setup.Ctx)
 	require.NoError(t, err)
+	require.NotEmpty(t, techniques, "no MITRE techniques available to test")
 
-	if len(techniques) == 0 {
-		if e2eStrictMode() {
-			require.FailNow(t, "No MITRE techniques available to test")
-		}
-		t.Logf("No MITRE techniques available to display details")
-		return
+	limit := 3
+	if len(techniques) < limit {
+		limit = len(techniques)
 	}
+	for i := 0; i < limit; i++ {
+		technique := techniques[i]
+		byID, err := setup.CallMCPTool("mythic_get_attack_technique_by_id", map[string]interface{}{
+			"attack_id": technique.ID,
+		})
+		require.NoError(t, err)
+		byIDMeta := requireMetadataMap(t, byID, "mythic_get_attack_technique_by_id")
+		assert.Equal(t, technique.TNum, mapString(byIDMeta, "t_num"))
+		assert.NotEmpty(t, mapString(byIDMeta, "name"))
 
-	// Test getting details for first few techniques
-	for i, technique := range techniques {
-		if i >= 3 {
-			break
-		}
+		byTNum, err := setup.CallMCPTool("mythic_get_attack_technique_by_tnum", map[string]interface{}{
+			"t_number": technique.TNum,
+		})
+		require.NoError(t, err)
+		byTNumMeta := requireMetadataMap(t, byTNum, "mythic_get_attack_technique_by_tnum")
+		assert.Equal(t, technique.ID, mapInt(byTNumMeta, "id"))
+		assert.Equal(t, mapString(byIDMeta, "name"), mapString(byTNumMeta, "name"))
 
-		t.Logf("Technique %s:", technique.TNum)
-		t.Logf("  - Name: %s", technique.Name)
-		t.Logf("  - Tactic: %s", technique.Tactic)
-		t.Logf("  - OS: %s", technique.OS)
-		t.Logf("  - ID: %d", technique.ID)
+		logEvidence(t, "mythic_get_attack_technique_by_id",
+			"attack_id", mapInt(byIDMeta, "id"),
+			"t_num", mapString(byIDMeta, "t_num"),
+			"name", mapString(byIDMeta, "name"),
+			"tactic", mapString(byIDMeta, "tactic"),
+			"os", mapString(byIDMeta, "os"),
+			"by_tnum_match", mapInt(byTNumMeta, "id") == mapInt(byIDMeta, "id"))
 	}
 }

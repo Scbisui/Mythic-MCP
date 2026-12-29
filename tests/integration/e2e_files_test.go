@@ -4,322 +4,408 @@
 package integration
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/base64"
+	"fmt"
+	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+func uploadFileViaMCP(t *testing.T, setup *MCPTestSetup, filename string, content []byte) (string, map[string]interface{}) {
+	t.Helper()
+	uploadResult, err := setup.CallMCPTool("mythic_upload_file", map[string]interface{}{
+		"filename":  filename,
+		"file_data": base64.StdEncoding.EncodeToString(content),
+	})
+	require.NoError(t, err)
+	meta := requireMetadataMap(t, uploadResult, "mythic_upload_file")
+	uuid := mapString(meta, "agent_file_id")
+	require.NotEmpty(t, uuid, "upload should return agent_file_id")
+	assert.Equal(t, filename, mapString(meta, "filename"))
+	assert.Equal(t, len(content), mapInt(meta, "size"))
+	t.Cleanup(func() {
+		_, _ = setup.CallMCPTool("mythic_delete_file", map[string]interface{}{"file_id": uuid})
+	})
+	return uuid, meta
+}
+
+func decodeDownloadedFileData(t *testing.T, result map[string]interface{}) []byte {
+	t.Helper()
+	meta := requireMetadataMap(t, result, "mythic_download_file")
+	if dataStr := mapString(meta, "file_data"); dataStr != "" {
+		decoded, err := base64.StdEncoding.DecodeString(dataStr)
+		require.NoError(t, err, "downloaded file_data must be valid base64")
+		return decoded
+	}
+	require.FailNow(t, "mythic_download_file returned no file_data", "metadata keys: %v", meta)
+	return nil
+}
+
 // TestE2E_Files_UploadDownloadDelete tests the complete file lifecycle
 func TestE2E_Files_UploadDownloadDelete(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Test data
 	testData := []byte("This is test file content from E2E tests")
-	testFilename := "test-file-e2e.txt"
-	encodedData := base64.StdEncoding.EncodeToString(testData)
+	testFilename := fmt.Sprintf("e2e-file-%d.txt", time.Now().UnixNano())
+	fileUUID, uploadMeta := uploadFileViaMCP(t, setup, testFilename, testData)
+	logEvidence(t, "mythic_upload_file",
+		"file_uuid", fileUUID,
+		"filename", mapString(uploadMeta, "filename"),
+		"size", mapInt(uploadMeta, "size"))
 
-	// Step 1: Upload a file
-	uploadResult, err := setup.CallMCPTool("mythic_upload_file", map[string]interface{}{
-		"filename":  testFilename,
-		"file_data": encodedData,
-	})
-	require.NoError(t, err)
-	require.NotNil(t, uploadResult)
-
-	// Extract file UUID from result
-	metadata, ok := uploadResult["metadata"].(map[string]interface{})
-	require.True(t, ok, "Expected metadata in result")
-	fileUUID, ok := metadata["agent_file_id"].(string)
-	require.True(t, ok, "Expected agent_file_id in metadata")
-	require.NotEmpty(t, fileUUID, "File UUID should not be empty")
-
-	// Step 2: Get file info by ID
 	getResult, err := setup.CallMCPTool("mythic_get_file", map[string]interface{}{
 		"file_id": fileUUID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, getResult)
+	getMeta := requireMetadataMap(t, getResult, "mythic_get_file")
+	assert.Equal(t, fileUUID, mapString(getMeta, "agent_file_id"))
+	assert.Equal(t, testFilename, mapString(getMeta, "filename"))
+	assert.Equal(t, int64(len(testData)), int64(mapInt(getMeta, "size")))
+	assert.False(t, mapBool(getMeta, "deleted"))
+	logEvidence(t, "mythic_get_file",
+		"file_id", mapInt(getMeta, "id"),
+		"file_uuid", mapString(getMeta, "agent_file_id"),
+		"filename", mapString(getMeta, "filename"),
+		"size", mapGet(getMeta, "size"),
+		"complete", mapGet(getMeta, "complete"),
+		"deleted", mapBool(getMeta, "deleted"))
 
-	// Step 3: Download the file
 	downloadResult, err := setup.CallMCPTool("mythic_download_file", map[string]interface{}{
 		"file_uuid": fileUUID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, downloadResult)
-
-	// Verify downloaded content matches
-	downloadMetadata, ok := downloadResult["metadata"].(map[string]interface{})
-	require.True(t, ok, "Expected metadata in download result")
-	downloadedData, ok := downloadMetadata["file_data"].(string)
-	require.True(t, ok, "Expected file_data in metadata")
-
-	// Decode and verify
-	decodedData, err := base64.StdEncoding.DecodeString(downloadedData)
-	require.NoError(t, err)
+	decodedData := decodeDownloadedFileData(t, downloadResult)
 	assert.Equal(t, testData, decodedData, "Downloaded content should match uploaded content")
+	logEvidence(t, "mythic_download_file",
+		"file_uuid", fileUUID,
+		"downloaded_size", len(decodedData),
+		"content_match", bytes.Equal(testData, decodedData))
 
-	// Step 4: Delete the file
 	deleteResult, err := setup.CallMCPTool("mythic_delete_file", map[string]interface{}{
 		"file_id": fileUUID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, deleteResult)
+	deleteMeta := requireMetadataMap(t, deleteResult, "mythic_delete_file")
+	assert.True(t, mapBool(deleteMeta, "success"))
+
+	afterDeleteResult, err := setup.CallMCPTool("mythic_get_file", map[string]interface{}{
+		"file_id": fileUUID,
+	})
+	require.NoError(t, err)
+	afterDeleteMeta := requireMetadataMap(t, afterDeleteResult, "mythic_get_file")
+	assert.True(t, mapBool(afterDeleteMeta, "deleted"), "deleted file should report deleted=true")
+	logEvidence(t, "mythic_delete_file",
+		"file_uuid", fileUUID,
+		"success", mapBool(deleteMeta, "success"),
+		"deleted_flag", mapBool(afterDeleteMeta, "deleted"))
 }
 
 // TestE2E_Files_GetFiles tests listing all files
 func TestE2E_Files_GetFiles(t *testing.T) {
 	setup := SetupE2ETest(t)
+	operationID, _ := verifiedOperation(t, setup)
 
-	// Get all files (with a reasonable limit)
+	content := []byte(fmt.Sprintf("file listing probe %d", time.Now().UnixNano()))
+	filename := fmt.Sprintf("e2e-list-%d.txt", time.Now().UnixNano())
+	fileUUID, _ := uploadFileViaMCP(t, setup, filename, content)
+
 	result, err := setup.CallMCPTool("mythic_get_files", map[string]interface{}{
 		"limit": 50,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, result)
+	items := requireContentList(t, result, "mythic_get_files")
+	require.NotEmpty(t, items)
+	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_files", items, operationID, "files_list")
+	require.True(t, listContainsStringField(items, "agent_file_id", fileUUID),
+		"uploaded file %s should appear in get_files", fileUUID)
 
-	// Result should contain file listing
-	_, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
-	// Note: May be empty if no files exist yet
+	var listed map[string]interface{}
+	for _, raw := range items {
+		m, _ := raw.(map[string]interface{})
+		if mapString(m, "agent_file_id") == fileUUID {
+			listed = m
+			break
+		}
+	}
+	require.NotNil(t, listed)
+	assert.Equal(t, filename, mapString(listed, "filename"))
+	assert.Equal(t, int64(len(content)), int64(mapInt(listed, "size")))
+	logEvidence(t, "mythic_get_files",
+		"operation_id", operationID,
+		"pinned_operation_id", operationID,
+		"returned_count", len(items),
+		"created_found", true,
+		"file_id", mapInt(listed, "id"),
+		"row_operation_id", mapGet(listed, "operation_id"),
+		"file_uuid", mapString(listed, "agent_file_id"),
+		"filename", mapString(listed, "filename"),
+		"size", mapGet(listed, "size"),
+		"deleted", mapBool(listed, "deleted"))
 }
 
 // TestE2E_Files_GetDownloadedFiles tests listing downloaded files
 func TestE2E_Files_GetDownloadedFiles(t *testing.T) {
 	setup := SetupE2ETest(t)
+	operationID, _ := verifiedOperation(t, setup)
 
-	// Get downloaded files
 	result, err := setup.CallMCPTool("mythic_get_downloaded_files", map[string]interface{}{
 		"limit": 50,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, result)
-
-	// Result should contain file listing
-	_, ok := result["content"].([]interface{})
-	require.True(t, ok, "Expected content to be an array")
+	items := requireContentList(t, result, "mythic_get_downloaded_files")
+	if len(items) > 0 {
+		requireRowsScopedWhenOperationIDPresent(t, "mythic_get_downloaded_files", items, operationID, "downloaded_files")
+	}
+	fields := []any{"operation_id", operationID, "pinned_operation_id", operationID, "count", len(items)}
+	if len(items) > 0 {
+		first := itemMap(items, 0)
+		fields = append(fields,
+			"first_file_id", mapGet(first, "id"),
+			"first_agent_file_id", mapGet(first, "agent_file_id"),
+			"first_filename", mapGet(first, "filename"),
+			"first_is_download_from_agent", mapGet(first, "is_download_from_agent"))
+	} else {
+		fields = append(fields, "behavior", "no_downloaded_files")
+	}
+	logEvidence(t, "mythic_get_downloaded_files", fields...)
 }
 
 // TestE2E_Files_PreviewFile tests file preview functionality
 func TestE2E_Files_PreviewFile(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Upload a small text file first
 	testData := []byte("Preview test content\nLine 2\nLine 3")
-	encodedData := base64.StdEncoding.EncodeToString(testData)
+	filename := fmt.Sprintf("e2e-preview-%d.txt", time.Now().UnixNano())
+	fileUUID, _ := uploadFileViaMCP(t, setup, filename, testData)
 
-	uploadResult, err := setup.CallMCPTool("mythic_upload_file", map[string]interface{}{
-		"filename":  "preview-test.txt",
-		"file_data": encodedData,
-	})
-	require.NoError(t, err)
-
-	metadata, ok := uploadResult["metadata"].(map[string]interface{})
-	require.True(t, ok)
-	fileUUID := metadata["agent_file_id"].(string)
-
-	// Preview the file
 	previewResult, err := setup.CallMCPTool("mythic_preview_file", map[string]interface{}{
 		"file_id": fileUUID,
 	})
+	require.NoError(t, err, "file preview should be available")
+	meta := requireMetadataMap(t, previewResult, "mythic_preview_file")
+	assert.Equal(t, filename, mapString(meta, "filename"))
+	assert.Equal(t, len(testData), mapInt(meta, "size"))
 
-	// Note: PreviewFile may not be available in all Mythic versions
+	contentsEncoded := mapString(meta, "contents")
+	require.NotEmpty(t, contentsEncoded, "preview should include base64 contents")
+	decodedContents, err := base64.StdEncoding.DecodeString(contentsEncoded)
 	if err != nil {
-		t.Logf("File preview not available: %v", err)
-		// Clean up
-		setup.CallMCPTool("mythic_delete_file", map[string]interface{}{
-			"file_id": fileUUID,
-		})
-		return
+		decodedContents, err = base64.RawStdEncoding.DecodeString(contentsEncoded)
 	}
-
-	require.NotNil(t, previewResult)
-
-	// Clean up
-	_, err = setup.CallMCPTool("mythic_delete_file", map[string]interface{}{
-		"file_id": fileUUID,
-	})
-	require.NoError(t, err)
+	require.NoError(t, err, "preview contents must be valid base64 (padded or raw)")
+	assert.Equal(t, string(testData), string(decodedContents))
+	logEvidence(t, "mythic_preview_file",
+		"file_uuid", fileUUID,
+		"filename", mapString(meta, "filename"),
+		"size", mapInt(meta, "size"),
+		"contents_decoded_len", len(decodedContents),
+		"content_match", string(testData) == string(decodedContents),
+		"preview_text", string(decodedContents))
 }
 
 // TestE2E_Files_BulkDownload tests bulk file download
 func TestE2E_Files_BulkDownload(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Upload multiple test files
+	runID := time.Now().UnixNano()
 	fileUUIDs := make([]string, 0, 3)
-
+	expectedContents := make([]string, 0, 3)
 	for i := 1; i <= 3; i++ {
-		testData := []byte("Bulk download test file " + string(rune('0'+i)))
-		encodedData := base64.StdEncoding.EncodeToString(testData)
-
-		uploadResult, err := setup.CallMCPTool("mythic_upload_file", map[string]interface{}{
-			"filename":  "bulk-test-" + string(rune('0'+i)) + ".txt",
-			"file_data": encodedData,
-		})
-		require.NoError(t, err)
-
-		metadata, ok := uploadResult["metadata"].(map[string]interface{})
-		require.True(t, ok)
-		fileUUID := metadata["agent_file_id"].(string)
-		fileUUIDs = append(fileUUIDs, fileUUID)
+		content := []byte(fmt.Sprintf("Bulk download test file %d (%d)", i, runID))
+		filename := fmt.Sprintf("bulk-test-%d-%d.txt", i, runID)
+		uuid, _ := uploadFileViaMCP(t, setup, filename, content)
+		fileUUIDs = append(fileUUIDs, uuid)
+		expectedContents = append(expectedContents, string(content))
 	}
 
-	// Bulk download all files
 	bulkResult, err := setup.CallMCPTool("mythic_bulk_download_files", map[string]interface{}{
 		"file_uuids": fileUUIDs,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, bulkResult)
+	bulkMeta := requireMetadataMap(t, bulkResult, "mythic_bulk_download_files")
+	zipID := mapString(bulkMeta, "zip_url")
+	require.NotEmpty(t, zipID, "bulk download should return zip_url/file_id")
+	assert.Equal(t, 3, mapInt(bulkMeta, "file_count"))
+	t.Cleanup(func() {
+		_, _ = setup.CallMCPTool("mythic_delete_file", map[string]interface{}{"file_id": zipID})
+	})
 
-	// Result should contain ZIP file data or download URL
-	bulkMetadata, ok := bulkResult["metadata"].(map[string]interface{})
-	require.True(t, ok, "Expected metadata in bulk download result")
+	zipData, err := setup.MythicClient.DownloadFile(setup.Ctx, zipID)
+	require.NoError(t, err, "bulk ZIP should be downloadable by returned file id")
+	require.NotEmpty(t, zipData)
 
-	// Either zip_url or file_data should be present
-	_, hasURL := bulkMetadata["zip_url"]
-	_, hasData := bulkMetadata["file_data"]
-	assert.True(t, hasURL || hasData, "Expected either zip_url or file_data in result")
-
-	// Clean up
-	for _, uuid := range fileUUIDs {
-		setup.CallMCPTool("mythic_delete_file", map[string]interface{}{
-			"file_id": uuid,
-		})
+	zipReader, err := zip.NewReader(bytes.NewReader(zipData), int64(len(zipData)))
+	require.NoError(t, err, "bulk download should be a valid ZIP archive")
+	entryCount := 0
+	entryNames := make([]string, 0, len(zipReader.File))
+	allContents := make([]string, 0, len(zipReader.File))
+	for _, f := range zipReader.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		rc, err := f.Open()
+		require.NoError(t, err)
+		data, err := io.ReadAll(rc)
+		require.NoError(t, rc.Close())
+		require.NoError(t, err)
+		entryCount++
+		entryNames = append(entryNames, f.Name)
+		allContents = append(allContents, string(data))
 	}
+	require.Equal(t, 3, entryCount, "ZIP should contain all 3 uploaded files")
+	matched := 0
+	for _, want := range expectedContents {
+		for _, got := range allContents {
+			if strings.Contains(got, want) {
+				matched++
+				break
+			}
+		}
+	}
+	assert.Equal(t, 3, matched, "all uploaded contents should be present in ZIP entries")
+	logEvidence(t, "mythic_bulk_download_files",
+		"file_count", mapInt(bulkMeta, "file_count"),
+		"zip_file_id", zipID,
+		"zip_bytes", len(zipData),
+		"entry_count", entryCount,
+		"entry_names", entryNames,
+		"content_matches", matched,
+		"uploaded_uuids", fileUUIDs)
 }
 
 // TestE2E_Files_ErrorHandling tests error scenarios
 func TestE2E_Files_ErrorHandling(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Test getting non-existent file
 	_, err := setup.CallMCPTool("mythic_get_file", map[string]interface{}{
 		"file_id": "non-existent-uuid-12345",
 	})
-	assert.Error(t, err, "Expected error when getting non-existent file")
+	assertToolError(t, "mythic_get_file", err, "not_found")
 
-	// Test downloading non-existent file
 	_, err = setup.CallMCPTool("mythic_download_file", map[string]interface{}{
 		"file_uuid": "non-existent-uuid-12345",
 	})
-	assert.Error(t, err, "Expected error when downloading non-existent file")
+	assertToolError(t, "mythic_download_file", err, "not_found")
 
-	// Test deleting non-existent file
 	_, err = setup.CallMCPTool("mythic_delete_file", map[string]interface{}{
 		"file_id": "non-existent-uuid-12345",
 	})
-	assert.Error(t, err, "Expected error when deleting non-existent file")
+	assertToolError(t, "mythic_delete_file", err, "not_found")
 
-	// Test uploading with invalid data
 	_, err = setup.CallMCPTool("mythic_upload_file", map[string]interface{}{
 		"filename":  "",
 		"file_data": "not-valid-base64!!!",
 	})
-	assert.Error(t, err, "Expected error when uploading with invalid data")
+	assertToolError(t, "mythic_upload_file", err, "validation")
 }
 
 // TestE2E_Files_FullWorkflow tests a complete file workflow
 func TestE2E_Files_FullWorkflow(t *testing.T) {
 	setup := SetupE2ETest(t)
 
-	// Workflow: Upload → Verify → Download → Delete → Verify deletion
-
-	// 1. Upload file
 	testContent := []byte("Full workflow test content with multiple lines\nLine 2\nLine 3")
-	encodedData := base64.StdEncoding.EncodeToString(testContent)
+	filename := fmt.Sprintf("e2e-workflow-%d.txt", time.Now().UnixNano())
+	fileUUID, uploadMeta := uploadFileViaMCP(t, setup, filename, testContent)
+	logEvidence(t, "mythic_upload_file",
+		"file_uuid", fileUUID,
+		"filename", mapString(uploadMeta, "filename"),
+		"size", mapInt(uploadMeta, "size"))
 
-	uploadResult, err := setup.CallMCPTool("mythic_upload_file", map[string]interface{}{
-		"filename":  "workflow-test.txt",
-		"file_data": encodedData,
-	})
-	require.NoError(t, err)
-
-	metadata, ok := uploadResult["metadata"].(map[string]interface{})
-	require.True(t, ok)
-	fileUUID := metadata["agent_file_id"].(string)
-
-	// 2. Verify file exists and has correct metadata
 	getResult, err := setup.CallMCPTool("mythic_get_file", map[string]interface{}{
 		"file_id": fileUUID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, getResult)
+	getMeta := requireMetadataMap(t, getResult, "mythic_get_file")
+	assert.Equal(t, filename, mapString(getMeta, "filename"))
+	assert.Equal(t, int64(len(testContent)), int64(mapInt(getMeta, "size")))
 
-	// 3. List all files and verify our file is included
 	listResult, err := setup.CallMCPTool("mythic_get_files", map[string]interface{}{
 		"limit": 100,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, listResult)
+	listed := requireContentList(t, listResult, "mythic_get_files")
+	require.True(t, listContainsStringField(listed, "agent_file_id", fileUUID),
+		"uploaded file should be included in list")
 
-	// 4. Download and verify content
 	downloadResult, err := setup.CallMCPTool("mythic_download_file", map[string]interface{}{
 		"file_uuid": fileUUID,
 	})
 	require.NoError(t, err)
+	decodedData := decodeDownloadedFileData(t, downloadResult)
+	assert.Equal(t, testContent, decodedData)
 
-	downloadMetadata, ok := downloadResult["metadata"].(map[string]interface{})
-	require.True(t, ok)
-	downloadedData := downloadMetadata["file_data"].(string)
-	decodedData, err := base64.StdEncoding.DecodeString(downloadedData)
-	require.NoError(t, err)
-	assert.Equal(t, testContent, decodedData, "Downloaded content must match original")
-
-	// 5. Delete file
 	deleteResult, err := setup.CallMCPTool("mythic_delete_file", map[string]interface{}{
 		"file_id": fileUUID,
 	})
 	require.NoError(t, err)
-	require.NotNil(t, deleteResult)
+	deleteMeta := requireMetadataMap(t, deleteResult, "mythic_delete_file")
+	assert.True(t, mapBool(deleteMeta, "success"))
 
-	// 6. Verify file is deleted (get should fail)
-	_, err = setup.CallMCPTool("mythic_get_file", map[string]interface{}{
+	afterDeleteResult, err := setup.CallMCPTool("mythic_get_file", map[string]interface{}{
 		"file_id": fileUUID,
 	})
-	// Note: Depending on Mythic's behavior, this might error or return deleted=true
-	// Either is acceptable
-	t.Logf("Post-delete get result: %v", err)
+	require.NoError(t, err)
+	afterDeleteMeta := requireMetadataMap(t, afterDeleteResult, "mythic_get_file")
+	assert.True(t, mapBool(afterDeleteMeta, "deleted"))
+
+	logEvidence(t, "files_full_workflow",
+		"file_uuid", fileUUID,
+		"filename", mapString(getMeta, "filename"),
+		"size", mapGet(getMeta, "size"),
+		"listed_count", len(listed),
+		"content_len", len(decodedData),
+		"content_match", bytes.Equal(testContent, decodedData),
+		"deleted_flag", mapBool(afterDeleteMeta, "deleted"),
+		"delete_success", mapBool(deleteMeta, "success"))
 }
 
 // TestE2E_Files_MultipleUploads tests uploading multiple files
 func TestE2E_Files_MultipleUploads(t *testing.T) {
 	setup := SetupE2ETest(t)
 
+	runID := time.Now().UnixNano()
 	fileUUIDs := make([]string, 0, 5)
-
-	// Upload 5 different files
+	filenames := make([]string, 0, 5)
 	for i := 1; i <= 5; i++ {
-		content := []byte("Multi-upload test file " + string(rune('0'+i)) + "\nContent line 2")
-		encodedData := base64.StdEncoding.EncodeToString(content)
-
-		uploadResult, err := setup.CallMCPTool("mythic_upload_file", map[string]interface{}{
-			"filename":  "multi-test-" + string(rune('0'+i)) + ".txt",
-			"file_data": encodedData,
-		})
-		require.NoError(t, err)
-
-		metadata, ok := uploadResult["metadata"].(map[string]interface{})
-		require.True(t, ok)
-		fileUUID := metadata["agent_file_id"].(string)
-		fileUUIDs = append(fileUUIDs, fileUUID)
+		content := []byte(fmt.Sprintf("Multi-upload test file %d (%d)\nContent line 2", i, runID))
+		filename := fmt.Sprintf("multi-test-%d-%d.txt", i, runID)
+		uuid, meta := uploadFileViaMCP(t, setup, filename, content)
+		assert.Equal(t, len(content), mapInt(meta, "size"))
+		fileUUIDs = append(fileUUIDs, uuid)
+		filenames = append(filenames, filename)
 	}
 
-	// Verify all files exist
-	for _, uuid := range fileUUIDs {
+	for i, uuid := range fileUUIDs {
 		getResult, err := setup.CallMCPTool("mythic_get_file", map[string]interface{}{
 			"file_id": uuid,
 		})
 		require.NoError(t, err)
-		require.NotNil(t, getResult)
+		getMeta := requireMetadataMap(t, getResult, "mythic_get_file")
+		assert.Equal(t, filenames[i], mapString(getMeta, "filename"))
+		assert.Greater(t, mapInt(getMeta, "size"), 0)
+		logEvidence(t, "mythic_get_file",
+			"file_uuid", uuid,
+			"filename", mapString(getMeta, "filename"),
+			"size", mapGet(getMeta, "size"),
+			"complete", mapGet(getMeta, "complete"))
 	}
 
-	// Clean up all files
 	for _, uuid := range fileUUIDs {
-		_, err := setup.CallMCPTool("mythic_delete_file", map[string]interface{}{
+		delResult, err := setup.CallMCPTool("mythic_delete_file", map[string]interface{}{
 			"file_id": uuid,
 		})
 		require.NoError(t, err)
+		assert.True(t, mapBool(requireMetadataMap(t, delResult, "mythic_delete_file"), "success"))
 	}
+	logEvidence(t, "mythic_upload_file",
+		"uploaded_count", len(fileUUIDs),
+		"file_uuids", fileUUIDs,
+		"filenames", filenames,
+		"deleted_count", len(fileUUIDs))
 }

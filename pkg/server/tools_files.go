@@ -15,19 +15,19 @@ func (s *Server) registerFilesTools() {
 	// mythic_get_files - List all files
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_files",
-		Description: "Get a list of all files in Mythic (uploaded and downloaded)",
+		Description: "Get a list of all files in the server's pinned operation (uploaded and downloaded)",
 	}, s.handleGetFiles)
 
 	// mythic_get_file - Get specific file info
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_file",
-		Description: "Get metadata and information about a specific file by its UUID",
+		Description: "Get metadata and information about a specific file in the server's pinned operation by its UUID",
 	}, s.handleGetFile)
 
 	// mythic_get_downloaded_files - List downloaded files
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_downloaded_files",
-		Description: "Get a list of files downloaded from agents",
+		Description: "Get a list of files downloaded from agents in the server's pinned operation",
 	}, s.handleGetDownloadedFiles)
 
 	// mythic_upload_file - Upload a file
@@ -186,16 +186,16 @@ func (s *Server) handleUploadFile(ctx context.Context, req *mcp.CallToolRequest,
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully uploaded file '%s'\nFile UUID: %s\nSize: %d bytes", args.Filename, agentFileID, len(fileData)),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully uploaded file '%s'\nFile UUID: %s\nSize: %d bytes", args.Filename, agentFileID, len(fileData)),
 			},
-		}, map[string]interface{}{
-			"agent_file_id": agentFileID,
-			"filename":      args.Filename,
-			"size":          len(fileData),
-		}, nil
+		},
+	}, map[string]interface{}{
+		"agent_file_id": agentFileID,
+		"filename":      args.Filename,
+		"size":          len(fileData),
+	}, nil
 }
 
 // handleDownloadFile downloads a file from Mythic
@@ -226,16 +226,16 @@ func (s *Server) handleDownloadFile(ctx context.Context, req *mcp.CallToolReques
 	encodedData := base64.StdEncoding.EncodeToString(fileData)
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully downloaded file %s\nSize: %d bytes\n\nFile data is base64-encoded in the metadata.", args.FileUUID, len(fileData)),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully downloaded file %s\nSize: %d bytes\n\nFile data is base64-encoded in the metadata.", args.FileUUID, len(fileData)),
 			},
-		}, map[string]interface{}{
-			"file_uuid": args.FileUUID,
-			"size":      len(fileData),
-			"file_data": encodedData,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"file_uuid": args.FileUUID,
+		"size":      len(fileData),
+		"file_data": encodedData,
+	}, nil
 }
 
 // handleDeleteFile deletes a file from Mythic
@@ -246,15 +246,15 @@ func (s *Server) handleDeleteFile(ctx context.Context, req *mcp.CallToolRequest,
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully deleted file %s", args.FileID),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully deleted file %s", args.FileID),
 			},
-		}, map[string]interface{}{
-			"file_id": args.FileID,
-			"success": true,
-		}, nil
+		},
+	}, map[string]interface{}{
+		"file_id": args.FileID,
+		"success": true,
+	}, nil
 }
 
 // handleBulkDownloadFiles downloads multiple files as a ZIP
@@ -270,15 +270,15 @@ func (s *Server) handleBulkDownloadFiles(ctx context.Context, req *mcp.CallToolR
 	}
 
 	return &mcp.CallToolResult{
-			Content: []mcp.Content{
-				&mcp.TextContent{
-					Text: fmt.Sprintf("Successfully created bulk download for %d files\nDownload URL: %s", len(args.FileUUIDs), zipURL),
-				},
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Successfully created bulk download for %d files\nDownload URL: %s", len(args.FileUUIDs), zipURL),
 			},
-		}, map[string]interface{}{
-			"zip_url":    zipURL,
-			"file_count": len(args.FileUUIDs),
-		}, nil
+		},
+	}, map[string]interface{}{
+		"zip_url":    zipURL,
+		"file_count": len(args.FileUUIDs),
+	}, nil
 }
 
 // handlePreviewFile previews a file's content

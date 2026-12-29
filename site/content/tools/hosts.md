@@ -17,7 +17,7 @@ Get all hosts tracked in a specific operation
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the operation |
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
 
 
 ---
@@ -59,7 +59,7 @@ Get network topology map showing host relationships in an operation
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the operation |
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
 
 
 ---
@@ -67,13 +67,13 @@ Get network topology map showing host relationships in an operation
 
 ## `mythic_get_callbacks_for_host`
 
-Get all callbacks (agents) running on a specific host
+Get all callbacks (agents) running on a specific host, searched by hostname. Use mythic_get_hosts to find available hostnames.
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `host_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the host |
+| `hostname` | `string` | :material-check-bold:{ title="Required" } **required** | Hostname to search for (case-insensitive). Get hostnames from mythic_get_hosts or mythic_get_callbacks. |
 
 
 ---

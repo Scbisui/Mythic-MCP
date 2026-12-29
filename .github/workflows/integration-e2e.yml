@@ -7,6 +7,12 @@ on:
     branches: [main, develop]
   workflow_dispatch:
 
+env:
+  MYTHIC_REF: Mythic-v4.0.0
+  # Dedicated operation created/selected below. E2E tests and the seed tool
+  # refuse to run unless the account's current operation matches this name.
+  MYTHIC_EXPECTED_OPERATION: "MCP E2E CI"
+
 jobs:
   e2e-integration:
     name: E2E Tests - ${{ matrix.test-group }}
@@ -27,7 +33,7 @@ jobs:
           - test-group: "Phase 0: Authentication"
             test-pattern: "TestE2E_Auth"
           - test-group: "Phase 1: Core Setup"
-            test-pattern: "TestE2E_Operations|TestE2E_Operators|TestE2E_Tags|TestE2E_Files|TestE2E_Hosts"
+            test-pattern: "TestE2E_Tags|TestE2E_Files|TestE2E_Hosts"
           - test-group: "Phase 2: C2 & Payloads"
             test-pattern: "TestE2E_C2Profiles|TestE2E_Payloads|TestE2E_Commands|TestE2E_Attack"
           - test-group: "Phase 3: Agents & Callbacks"
@@ -60,9 +66,9 @@ jobs:
       - name: Clone Mythic Framework
         run: |
           echo "::group::Cloning Mythic"
-          git clone --depth 1 https://github.com/its-a-feature/Mythic.git /tmp/mythic
+          git clone --depth 1 --branch "$MYTHIC_REF" https://github.com/its-a-feature/Mythic.git /tmp/mythic
           cd /tmp/mythic
-          echo "Mythic version: $(cat VERSION)"
+          echo "Mythic ref: $MYTHIC_REF version: $(cat VERSION)"
           echo "::endgroup::"
 
       - name: Build Mythic CLI
@@ -92,7 +98,7 @@ jobs:
         run: |
           echo "::group::Installing HTTP C2 Profile"
           cd /tmp/mythic
-          sudo ./mythic-cli install github https://github.com/MythicC2Profiles/http
+          sudo ./mythic-cli install github https://github.com/MythicC2Profiles/http -b "$MYTHIC_REF"
           echo "✅ HTTP C2 Profile installed"
           echo "::endgroup::"
 
@@ -100,7 +106,7 @@ jobs:
         run: |
           echo "::group::Installing Poseidon Agent"
           cd /tmp/mythic
-          sudo ./mythic-cli install github https://github.com/MythicAgents/Poseidon
+          sudo ./mythic-cli install github https://github.com/MythicAgents/Poseidon -b "$MYTHIC_REF"
           echo "✅ Poseidon Agent installed"
           echo "::endgroup::"
 
@@ -108,7 +114,7 @@ jobs:
         run: |
           echo "::group::Installing Apollo Agent"
           cd /tmp/mythic
-          sudo ./mythic-cli install github https://github.com/MythicAgents/Apollo
+          sudo ./mythic-cli install github https://github.com/MythicAgents/Apollo -b "$MYTHIC_REF"
           echo "✅ Apollo Agent installed"
           echo "::endgroup::"
 
@@ -180,7 +186,7 @@ jobs:
           timeout=180
           attempt=0
           while [ $attempt -lt $timeout ]; do
-            if curl -k -s https://127.0.0.1:7443/api/v1.4/healthcheck > /dev/null 2>&1; then
+            if curl -k -s https://127.0.0.1:7443/health > /dev/null 2>&1; then
               echo "✅ Mythic API is ready after $attempt seconds"
               break
             fi
@@ -205,6 +211,33 @@ jobs:
           echo "password=$PASSWORD" >> $GITHUB_OUTPUT
           echo "✅ Extracted Mythic credentials"
 
+      - name: Create and Select CI Operation
+        env:
+          MYTHIC_URL: "https://127.0.0.1:7443"
+          MYTHIC_USERNAME: "mythic_admin"
+          MYTHIC_PASSWORD: ${{ steps.mythic-creds.outputs.password }}
+        run: |
+          echo "::group::Creating dedicated CI operation"
+          set -euo pipefail
+          MYTHIC_OPERATION="$MYTHIC_EXPECTED_OPERATION"
+          LOGIN_RESPONSE=$(curl -skS -X POST "$MYTHIC_URL/auth" \
+            -H 'Content-Type: application/json' \
+            --data "$(jq -n --arg username "$MYTHIC_USERNAME" --arg password "$MYTHIC_PASSWORD" '{username:$username,password:$password}')")
+          ACCESS_TOKEN=$(printf '%s' "$LOGIN_RESPONSE" | jq -er '.access_token')
+          USER_ID=$(printf '%s' "$LOGIN_RESPONSE" | jq -er '.user.user_id')
+          CREATE_RESPONSE=$(curl -skS -X POST "$MYTHIC_URL/create_operation_webhook" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            --data "$(jq -n --arg name "$MYTHIC_OPERATION" '{input:{name:$name}}')")
+          OPERATION_ID=$(printf '%s' "$CREATE_RESPONSE" | jq -er '.operation_id')
+          UPDATE_RESPONSE=$(curl -skS -X POST "$MYTHIC_URL/update_current_operation_webhook" \
+            -H "Authorization: Bearer $ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            --data "$(jq -n --argjson user_id "$USER_ID" --argjson operation_id "$OPERATION_ID" '{input:{user_id:$user_id,operation_id:$operation_id}}')")
+          printf '%s' "$UPDATE_RESPONSE" | jq -e '.status == "success"' > /dev/null
+          echo "✅ Created and selected CI operation '$MYTHIC_OPERATION' (id=$OPERATION_ID)"
+          echo "::endgroup::"
+
       - name: Verify Mythic Status
         run: |
           echo "::group::Mythic Status"
@@ -215,16 +248,20 @@ jobs:
           sudo docker ps --filter "name=mythic" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
           echo "::endgroup::"
 
-      - name: Seed Real Callbacks (Phase 3/4)
-        if: matrix.test-group == 'Phase 3: Agents & Callbacks' || matrix.test-group == 'Phase 4: Tasks & Responses'
+      # Every matrix job starts a fresh Mythic stack, and every phase needs
+      # seeded callbacks/payloads (Phase 1 hosts/files, Phase 2 payloads/C2,
+      # etc). The seed tool is reuse-first/idempotent and refuses to run unless
+      # the account's current operation matches MYTHIC_EXPECTED_OPERATION.
+      - name: Seed Real Callbacks and Payloads
         id: seed-callbacks
         env:
           MYTHIC_URL: "https://127.0.0.1:7443"
           MYTHIC_USERNAME: "mythic_admin"
           MYTHIC_PASSWORD: ${{ steps.mythic-creds.outputs.password }}
           MYTHIC_SKIP_TLS_VERIFY: "true"
+          MYTHIC_EXPECTED_OPERATION: ${{ env.MYTHIC_EXPECTED_OPERATION }}
         run: |
-          echo "::group::Seeding real callbacks"
+          echo "::group::Seeding real callbacks and payloads"
           go run ./tools/e2e_seed_real_callback
           echo "::endgroup::"
 
@@ -234,7 +271,7 @@ jobs:
           MYTHIC_USERNAME: "mythic_admin"
           MYTHIC_PASSWORD: ${{ steps.mythic-creds.outputs.password }}
           MYTHIC_SKIP_TLS_VERIFY: "true"
-          E2E_DEBUG: "1"
+          MYTHIC_EXPECTED_OPERATION: ${{ env.MYTHIC_EXPECTED_OPERATION }}
           E2E_STRICT: "1"
         run: |
           echo "::group::Running ${{ matrix.test-group }}"

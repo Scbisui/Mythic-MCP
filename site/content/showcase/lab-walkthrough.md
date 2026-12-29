@@ -4,7 +4,7 @@ This walkthrough demonstrates a full red team engagement workflow driven
 entirely through AI conversation, using the Mythic MCP Server.
 
 !!! info "Environment"
-    - Mythic C2 v3.4.23
+    - Mythic C2 v3.4.23 (walkthrough originally captured on v3.4; this server targets Mythic 4.0+)
     - Xenon agent (Windows)
     - Poseidon agent (Linux/macOS)
     - httpx and tcp C2 profiles
@@ -122,10 +122,10 @@ mythic_add_callback_edge(source_id=1, destination_id=2, c2_profile_name="tcp")
 ### MITRE Mapping
 
 **Prompt:**
-> *"What ATT&CK techniques have we exercised?"*
+> *"Which ATT&CK techniques are mapped to this task?"*
 
 ```
-mythic_get_attacks_by_operation(operation_id=1)
+mythic_get_attack_by_task(task_id=3)
 ```
 
 ### Tag Key Findings

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"testing"
 
 	"github.com/nbaertsch/Mythic-MCP/pkg/config"
@@ -137,6 +138,45 @@ func TestNewServer_WithCredentials_StillUnauthenticated(t *testing.T) {
 	// Even with credentials in config, server should not have authenticated yet
 	assert.False(t, srv.mythicClient.IsAuthenticated(),
 		"server should NOT pre-authenticate during construction")
+}
+
+func TestRegisteredToolCountAndRemovedToolsAbsent(t *testing.T) {
+	ctx := context.Background()
+	srv, err := NewServer(&config.Config{
+		MythicURL: "https://mythic.example.com:7443",
+		APIToken:  "test-token",
+		SSL:       true,
+	})
+	require.NoError(t, err)
+	defer srv.Close()
+
+	cs := startMCPSession(t, ctx, srv)
+	list, err := cs.ListTools(ctx, nil)
+	require.NoError(t, err)
+	assert.Len(t, list.Tools, 118, "registered tool count must match generated docs")
+
+	registered := make(map[string]bool, len(list.Tools))
+	for _, tool := range list.Tools {
+		registered[tool.Name] = true
+	}
+	for _, removed := range []string{
+		"mythic_get_operations", "mythic_get_operation", "mythic_create_operation",
+		"mythic_update_operation", "mythic_set_current_operation", "mythic_get_current_operation",
+		"mythic_get_operation_operators", "mythic_create_event_log", "mythic_get_event_log",
+		"mythic_get_global_settings", "mythic_update_global_settings",
+		"mythic_get_operators", "mythic_get_operator", "mythic_create_operator",
+		"mythic_update_operator_status", "mythic_update_password_email",
+		"mythic_get_operator_preferences", "mythic_update_operator_preferences",
+		"mythic_get_operator_secrets", "mythic_update_operator_secrets",
+		"mythic_get_invite_links", "mythic_create_invite_link", "mythic_update_operator_operation",
+		"mythic_get_attacks_by_operation", "mythic_get_operation_credentials",
+		"mythic_get_operation_artifacts", "mythic_get_keylogs_by_operation",
+		"mythic_get_processes_by_operation", "mythic_get_tag_types_by_operation",
+		"mythic_get_tags_by_operation",
+		"mythic_start_c2_profile", "mythic_stop_c2_profile", "mythic_get_c2_profile_output",
+	} {
+		assert.False(t, registered[removed], "removed tool %s must not be registered", removed)
+	}
 }
 
 func TestServerClose(t *testing.T) {

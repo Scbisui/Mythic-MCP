@@ -33,12 +33,12 @@ The AI calls `mythic_get_active_callbacks` → iterates → `mythic_issue_task`
 per callback → `mythic_wait_for_task` → `mythic_get_task_output` → presents
 a summary table.
 
-### :shield: MITRE ATT&CK Coverage Analysis
+### :shield: MITRE ATT&CK Mapping
 
-> *"What ATT&CK techniques have we used so far in the current operation?"*
+> *"Which ATT&CK techniques are mapped to this task?"*
 
-`mythic_get_current_operation` → `mythic_get_attacks_by_operation` →
-cross-references with the full technique list → displays coverage gaps.
+`mythic_get_attack_by_task` → `mythic_get_attack_technique_by_id` →
+cross-references with the full technique list → displays technique details.
 
 ### :file_folder: Credential and Artifact Tracking
 

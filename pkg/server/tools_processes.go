@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
 
 // registerProcessesTools registers process enumeration MCP tools
@@ -13,14 +15,8 @@ func (s *Server) registerProcessesTools() {
 	// mythic_get_processes - List all processes
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_processes",
-		Description: "Get a list of all processes enumerated in Mythic",
+		Description: "Get a list of all processes enumerated in the server's pinned operation",
 	}, s.handleGetProcesses)
-
-	// mythic_get_processes_by_operation - List processes by operation
-	mcp.AddTool(s.mcpServer, &mcp.Tool{
-		Name:        "mythic_get_processes_by_operation",
-		Description: "Get all processes enumerated in a specific operation",
-	}, s.handleGetProcessesByOperation)
 
 	// mythic_get_processes_by_callback - List processes by callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -45,10 +41,6 @@ func (s *Server) registerProcessesTools() {
 
 type getProcessesArgs struct{}
 
-type getProcessesByOperationArgs struct {
-	OperationID int `json:"operation_id" jsonschema:"ID of the operation"`
-}
-
 type getProcessesByCallbackArgs struct {
 	CallbackID int `json:"callback_id" jsonschema:"Callback display_id (the number shown in the Mythic UI, not the internal database id)"`
 }
@@ -65,10 +57,20 @@ type getProcessesByHostArgs struct {
 
 // handleGetProcesses retrieves all processes
 func (s *Server) handleGetProcesses(ctx context.Context, req *mcp.CallToolRequest, args getProcessesArgs) (*mcp.CallToolResult, any, error) {
+	opID, err := s.requireScopedOperationID("processes")
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
 	processes, err := s.mythicClient.GetProcesses(ctx)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	processes = filterByOperationID(processes, opID, func(p *types.Process) int {
+		if p == nil {
+			return 0
+		}
+		return p.OperationID
+	})
 
 	data, err := json.MarshalIndent(processes, "", "  ")
 	if err != nil {
@@ -84,47 +86,32 @@ func (s *Server) handleGetProcesses(ctx context.Context, req *mcp.CallToolReques
 	}, wrapList(processes), nil
 }
 
-// handleGetProcessesByOperation retrieves processes for an operation
-func (s *Server) handleGetProcessesByOperation(ctx context.Context, req *mcp.CallToolRequest, args getProcessesByOperationArgs) (*mcp.CallToolResult, any, error) {
-	processes, err := s.mythicClient.GetProcessesByOperation(ctx, args.OperationID)
+// handleGetProcessesByCallback retrieves processes for a callback
+func (s *Server) handleGetProcessesByCallback(ctx context.Context, req *mcp.CallToolRequest, args getProcessesByCallbackArgs) (*mcp.CallToolResult, any, error) {
+	opID, err := s.requireScopedOperationID("processes")
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-
-	data, err := json.MarshalIndent(processes, "", "  ")
+	// Args are callback display_id; mythictree process queries filter on the
+	// internal callback_id, so resolve display_id -> callback.ID first.
+	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
+		return nil, nil, translateError(err)
+	}
+	if err := s.validateCallbackOperation(callback); err != nil {
 		return nil, nil, err
 	}
 
-	// Build summary by host
-	hostMap := make(map[string]int)
-	for _, process := range processes {
-		if process.Host != nil {
-			hostMap[process.Host.Host]++
-		}
-	}
-
-	summary := fmt.Sprintf("Processes in operation %d (%d total):\n\n", args.OperationID, len(processes))
-	summary += "Breakdown by host:\n"
-	for host, count := range hostMap {
-		summary += fmt.Sprintf("  - %s: %d process(es)\n", host, count)
-	}
-
-	return &mcp.CallToolResult{
-		Content: []mcp.Content{
-			&mcp.TextContent{
-				Text: fmt.Sprintf("%s\nFull details:\n\n%s", summary, string(data)),
-			},
-		},
-	}, wrapList(processes), nil
-}
-
-// handleGetProcessesByCallback retrieves processes for a callback
-func (s *Server) handleGetProcessesByCallback(ctx context.Context, req *mcp.CallToolRequest, args getProcessesByCallbackArgs) (*mcp.CallToolResult, any, error) {
-	processes, err := s.mythicClient.GetProcessesByCallback(ctx, args.CallbackID)
+	processes, err := s.mythicClient.GetProcessesByCallback(ctx, callback.ID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	processes = filterByOperationID(processes, opID, func(p *types.Process) int {
+		if p == nil {
+			return 0
+		}
+		return p.OperationID
+	})
 
 	data, err := json.MarshalIndent(processes, "", "  ")
 	if err != nil {
@@ -143,10 +130,25 @@ func (s *Server) handleGetProcessesByCallback(ctx context.Context, req *mcp.Call
 
 // handleGetProcessTree retrieves process tree for a callback
 func (s *Server) handleGetProcessTree(ctx context.Context, req *mcp.CallToolRequest, args getProcessTreeArgs) (*mcp.CallToolResult, any, error) {
-	processTree, err := s.mythicClient.GetProcessTree(ctx, args.CallbackID)
+	opID, err := s.requireScopedOperationID("process tree")
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
+	// Args are callback display_id; GetProcessTree queries mythictree by the
+	// internal callback_id, so resolve display_id -> callback.ID first.
+	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+	if err := s.validateCallbackOperation(callback); err != nil {
+		return nil, nil, err
+	}
+
+	processTree, err := s.mythicClient.GetProcessTree(ctx, callback.ID)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+	processTree = filterProcessTreeByOperation(processTree, opID)
 
 	data, err := json.MarshalIndent(processTree, "", "  ")
 	if err != nil {
@@ -165,9 +167,40 @@ func (s *Server) handleGetProcessTree(ctx context.Context, req *mcp.CallToolRequ
 
 // handleGetProcessesByHost retrieves processes for a host
 func (s *Server) handleGetProcessesByHost(ctx context.Context, req *mcp.CallToolRequest, args getProcessesByHostArgs) (*mcp.CallToolResult, any, error) {
-	processes, err := s.mythicClient.GetProcessesByHost(ctx, args.HostID)
+	// Resolve the host using the same ID scheme as mythic_get_hosts, then
+	// query the host's operation and filter by hostname. This avoids relying
+	// on SDK GetProcessesByHost's callback-ID-only host lookup when host IDs
+	// are operation-scoped synthetic IDs.
+	host, err := s.resolveHostByID(ctx, args.HostID)
 	if err != nil {
 		return nil, nil, translateError(err)
+	}
+
+	opID := host.OperationID
+	if opID == 0 {
+		if pinnedID, _ := s.pinnedOperation(); pinnedID > 0 {
+			opID = pinnedID
+		} else if current := s.mythicClient.GetCurrentOperation(); current != nil {
+			opID = *current
+		}
+	}
+	if opID == 0 {
+		return nil, nil, fmt.Errorf("unable to determine operation for host %d", args.HostID)
+	}
+
+	allProcesses, err := s.mythicClient.GetProcessesByOperation(ctx, opID)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+
+	processes := make([]*types.Process, 0)
+	for _, process := range allProcesses {
+		if process == nil || process.OperationID != opID {
+			continue
+		}
+		if process.Host != nil && strings.EqualFold(process.Host.Host, host.Hostname) {
+			processes = append(processes, process)
+		}
 	}
 
 	data, err := json.MarshalIndent(processes, "", "  ")
@@ -183,4 +216,27 @@ func (s *Server) handleGetProcessesByHost(ctx context.Context, req *mcp.CallTool
 			},
 		},
 	}, wrapList(processes), nil
+}
+
+// filterProcessTreeByOperation recursively removes any node whose process is
+// missing or belongs to a different operation, including nested children.
+func filterProcessTreeByOperation(nodes []*types.ProcessTree, opID int) []*types.ProcessTree {
+	if opID <= 0 {
+		return []*types.ProcessTree{}
+	}
+	out := make([]*types.ProcessTree, 0, len(nodes))
+	for _, node := range nodes {
+		if node == nil || node.Process == nil || node.Process.OperationID != opID {
+			continue
+		}
+		filtered := &types.ProcessTree{
+			Process:  node.Process,
+			Children: []*types.ProcessTree{},
+		}
+		if len(node.Children) > 0 {
+			filtered.Children = filterProcessTreeByOperation(node.Children, opID)
+		}
+		out = append(out, filtered)
+	}
+	return out
 }

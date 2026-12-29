@@ -11,7 +11,7 @@ Command schema and parameter introspection.
 
 ## `mythic_get_commands`
 
-Get a list of all commands available in Mythic
+Get a list of commands available on the Mythic server (global command metadata)
 
 _No parameters._
 
@@ -20,7 +20,7 @@ _No parameters._
 
 ## `mythic_get_command_parameters`
 
-Get a list of all command parameters across all commands
+Get a list of all command parameters across all commands on the Mythic server (global command metadata)
 
 _No parameters._
 

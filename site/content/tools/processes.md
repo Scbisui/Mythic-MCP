@@ -11,23 +11,9 @@ Process enumeration and tree views.
 
 ## `mythic_get_processes`
 
-Get a list of all processes enumerated in Mythic
+Get a list of all processes enumerated in the server's pinned operation
 
 _No parameters._
-
----
-
-
-## `mythic_get_processes_by_operation`
-
-Get all processes enumerated in a specific operation
-
-### Parameters
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `operation_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the operation |
-
 
 ---
 
@@ -40,7 +26,7 @@ Get all processes enumerated by a specific callback
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the callback |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI, not the internal database id) |
 
 
 ---
@@ -54,7 +40,7 @@ Get process tree structure for a callback showing parent-child relationships
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the callback |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI, not the internal database id) |
 
 
 ---
