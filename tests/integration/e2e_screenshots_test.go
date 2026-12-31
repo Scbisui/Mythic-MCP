@@ -74,10 +74,10 @@ func TestE2E_Screenshots_GetScreenshots(t *testing.T) {
 	})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_screenshots")
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_screenshots", content, operationID, "screenshots_list")
+	requireRowsInOperation(t, "mythic_get_screenshots", content, operationID, "screenshots_list")
 	fields := []any{
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"callback_operation_id", callback.OperationID,
 		"callback", callback.DisplayID,
 		"count", len(content),
@@ -155,11 +155,11 @@ func TestE2E_Screenshots_GetScreenshotTimeline(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_screenshot_timeline")
 	if len(content) > 0 {
-		requireRowsScopedWhenOperationIDPresent(t, "mythic_get_screenshot_timeline", content, operationID, "screenshot_timeline")
+		requireRowsInOperation(t, "mythic_get_screenshot_timeline", content, operationID, "screenshot_timeline")
 	}
 	fields := []any{
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"callback_operation_id", cb.OperationID,
 		"callback", cb.DisplayID,
 		"count", len(content),
@@ -412,7 +412,7 @@ func TestE2E_Screenshots_FullWorkflow(t *testing.T) {
 	logEvidence(t, "screenshots_full_workflow",
 		append([]any{
 			"operation_id", operationID,
-			"pinned_operation_id", operationID,
+			"session_operation_id", operationID,
 			"callback_operation_id", cb.OperationID,
 			"callback", cb.DisplayID,
 			"screenshots", len(screenshots),

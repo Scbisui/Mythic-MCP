@@ -7,7 +7,7 @@
 <p align="center">
   An MCP server that gives AI assistants structured operational control of the
   <a href="https://github.com/its-a-feature/Mythic">Mythic C2 Framework</a>,
-  scoped to the authenticated session's current operation.
+  with operation access governed by the Mythic C2 server.
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 **118 tools · 17 categories · Go · Mythic ≥ 4.0.0**
 
-Mythic MCP Server exposes Mythic C2 capabilities as structured [Model Context Protocol](https://modelcontextprotocol.io) tools, scoped to the authenticated session's current Mythic operation. Connect it to Claude, ChatGPT, or any MCP client and operate Mythic through natural language; operation access is enforced by Mythic platform permissions, scopes, and API token operation binding.
+Mythic MCP Server exposes Mythic C2 capabilities as structured [Model Context Protocol](https://modelcontextprotocol.io) tools. Connect it to Claude, ChatGPT, or any MCP client and operate Mythic through natural language; operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding, not by the MCP server.
 
 ```mermaid
 flowchart LR
@@ -113,7 +113,7 @@ See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/gettin
 | Variable | Required | Default | Description |
 |----------|:--------:|---------|-------------|
 | `MYTHIC_URL` | ✓ | — | Mythic server URL |
-| `MYTHIC_API_TOKEN` | | — | Mythic 4 API token (`mtk_…`) — token-only auth, no `mythic_login` needed, bound to one operation by the Mythic server. JWT tokens are accepted for API compatibility but are **not** server-bound; operation access/isolation is enforced by Mythic platform permissions and scopes. **Recommended production setup: `MYTHIC_API_TOKEN=mtk_…`.** |
+| `MYTHIC_API_TOKEN` | | — | Mythic 4 API token (`mtk_…`) — token-only auth, no `mythic_login` needed, bound to one operation by the Mythic server. JWT tokens are accepted for API compatibility but are **not** server-bound; operation access is governed by Mythic platform permissions and scopes. **Recommended production setup: `MYTHIC_API_TOKEN=mtk_…`.** |
 | `MYTHIC_USERNAME` / `MYTHIC_PASSWORD` | | — | Alternative: username/password login mode via `mythic_login` (or first tool call when configured). Not usable in API token mode. |
 | `MYTHIC_SSL` | | `true` | Use HTTPS/TLS when connecting to Mythic |
 | `MYTHIC_SKIP_TLS_VERIFY` | | `false` | Skip TLS certificate verification |
@@ -130,7 +130,7 @@ See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/gettin
 | `FILE_MAX_SIZE_MB` | | `100` | Maximum size of a vended file in MB |
 | `FILE_CLEANUP_INTERVAL` | | `60s` | Interval for cleaning up expired vended files (Go duration) |
 
-<sub>¹ Provide either `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`. The server operates in the authenticated session's current Mythic operation and scopes queries and result filtering to it; operation isolation is enforced by Mythic platform permissions, scopes, and API token operation binding. Tools validate an optional `operation_id` against the current operation (SDK boundary) and filter returned rows to the current operation. In token mode, `mythic_login` is disabled and `mythic_logout` / `mythic_refresh_token` are unsupported; `mythic_is_authenticated` validates the token via whoami, and `mythic_get_current_user` reports the current Mythic whoami operation.</sub>
+<sub>¹ Provide either `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`. The Mythic C2 server is the sole authority for operation permissions: API tokens (`mtk_…`) are bound by Mythic to one operation, while password/JWT users may access any operations assigned to their Mythic account. The MCP server forwards requests and optional `operation_id` values to Mythic (which enforces access) and performs no local operation pinning, filtering, or cross-operation validation; when `operation_id` is omitted, the SDK uses Mythic's current/default operation where one is required. In token mode, `mythic_login` is disabled and `mythic_logout` / `mythic_refresh_token` are unsupported; `mythic_is_authenticated` validates the token via whoami, and `mythic_get_current_user` reports the authenticated user's Mythic whoami details.</sub>
 
 ---
 
@@ -138,9 +138,9 @@ See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/gettin
 
 E2E tests live in `tests/integration` and run against a real Mythic ≥ 4.0.0
 instance. Both API-token mode (recommended) and username/password mode are
-supported. Run the tests against an account or API token whose current Mythic
-operation is the intended test operation; operation access is enforced by
-Mythic platform permissions and token binding.
+supported. Run the tests with an account or API token that can access the
+intended test operation; operation access is enforced by Mythic C2 platform
+permissions and token binding.
 
 ### E2E with API Token
 

@@ -24,10 +24,6 @@ type callbackPortRow struct {
 // IDs. Deleted rows are intentionally included so a stopped proxy can be
 // re-started.
 func (c *Client) resolveCallbackPort(ctx context.Context, byTask bool, identifier, port int) (*callbackPortRow, error) {
-	operationID, err := c.resolveOperationFor(ctx, "resolveCallbackPort", 0)
-	if err != nil {
-		return nil, err
-	}
 	var identifierFilter string
 	var identifierVariable string
 	if byTask {
@@ -38,10 +34,9 @@ func (c *Client) resolveCallbackPort(ctx context.Context, byTask bool, identifie
 		identifierFilter = `{_or: [{callback_id: {_eq: $callback_id}}, {callback: {display_id: {_eq: $callback_id}}}]}`
 	}
 
-	query := fmt.Sprintf(`query ResolveCallbackPort($%s: Int!, $port: Int!, $operation_id: Int!) {
+	query := fmt.Sprintf(`query ResolveCallbackPort($%s: Int!, $port: Int!) {
 		callbackport(
 			where: {_and: [
-				{operation_id: {_eq: $operation_id}},
 				{_or: [{local_port: {_eq: $port}}, {remote_port: {_eq: $port}}]},
 				%s
 			]},
@@ -63,7 +58,6 @@ func (c *Client) resolveCallbackPort(ctx context.Context, byTask bool, identifie
 	result, err := c.ExecuteRawGraphQL(ctx, query, map[string]interface{}{
 		identifierVariable: identifier,
 		"port":             port,
-		"operation_id":     operationID,
 	})
 	if err != nil {
 		return nil, err
@@ -75,9 +69,6 @@ func (c *Client) resolveCallbackPort(ctx context.Context, byTask bool, identifie
 	}
 	row := rawMap(rows[0])
 	rowOperationID := rawInt(row, "operation_id")
-	if err := rejectCrossOperationRow("resolveCallbackPort", rowOperationID, operationID, "proxy callback port"); err != nil {
-		return nil, err
-	}
 	return &callbackPortRow{
 		ID:          rawInt(row, "id"),
 		CallbackID:  rawInt(row, "callback_id"),

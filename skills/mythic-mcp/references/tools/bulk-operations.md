@@ -37,7 +37,7 @@ Retrieve multiple tasks by their display IDs in a single call. Efficient alterna
 
 ## `mythic_search_tasks`
 
-Search for tasks across all callbacks in the current Mythic operation with flexible filters. Filter by command name, status, callback, or any combination. Useful for reviewing operations, finding specific command executions, or checking completion status of multiple tasks.
+Search for tasks across all callbacks accessible to the authenticated Mythic session with flexible filters. Filter by command name, status, callback, or any combination. Useful for reviewing operations, finding specific command executions, or checking completion status of multiple tasks.
 
 ### Parameters
 
@@ -45,7 +45,7 @@ Search for tasks across all callbacks in the current Mythic operation with flexi
 |-----------|------|----------|-------------|
 | `command` | `string` | _optional_ | Filter by command name (exact match, e.g. 'shell', 'ps'). |
 | `status` | `string` | _optional_ | Filter by task status: submitted, processing, processed, completed, error. |
-| `callback_id` | `int` | _optional_ | Filter by callback display_id. If omitted, searches across all callbacks in the current operation. |
+| `callback_id` | `int` | _optional_ | Filter by callback display_id. If omitted, searches across all callbacks accessible to the authenticated session. |
 | `limit` | `int` | _optional_ | Maximum number of tasks to return (default 50, max 200). |
 
 ---

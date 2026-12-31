@@ -365,8 +365,7 @@ func TestDownloadPayloadUsesFilemetaAgentFileID(t *testing.T) {
 		if strings.Contains(req.Query, "filemetum") {
 			v4WriteData(w, map[string]interface{}{
 				"payload": []interface{}{map[string]interface{}{
-					"operation_id": 1,
-					"filemetum":    map[string]interface{}{"agent_file_id": "file-uuid-9", "operation_id": 1},
+					"filemetum": map[string]interface{}{"agent_file_id": "file-uuid-9"},
 				}},
 			})
 			return
@@ -402,8 +401,7 @@ func TestDownloadPayloadFallsBackToPayloadUUIDOn404(t *testing.T) {
 		req := v4DecodeGQL(t, r)
 		v4WriteData(w, map[string]interface{}{
 			"payload": []interface{}{map[string]interface{}{
-				"operation_id": 1,
-				"filemetum":    map[string]interface{}{"agent_file_id": "file-uuid-9", "operation_id": 1},
+				"filemetum": map[string]interface{}{"agent_file_id": "file-uuid-9"},
 			}},
 		})
 		_ = req
@@ -664,13 +662,13 @@ func TestHostsUseDisplayIDs(t *testing.T) {
 			if req.Variables["host_id"] != float64(42) {
 				t.Fatalf("host_id variable = %+v", req.Variables)
 			}
-			if req.Variables["operation_id"] != float64(1) {
-				t.Fatalf("GetHostByID operation_id variable = %+v", req.Variables)
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Fatalf("GetHostByID must not send local operation_id: %+v", req.Variables)
 			}
 			v4WriteData(w, map[string]interface{}{"callback": []interface{}{cb}})
 		case strings.Contains(req.Query, "host: {_ilike"):
-			if req.Variables["operation_id"] != float64(1) {
-				t.Fatalf("hostname/callbacks operation_id variable = %+v", req.Variables)
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Fatalf("hostname/callbacks must not send local operation_id: %+v", req.Variables)
 			}
 			if strings.Contains(req.Query, "limit: 1") {
 				hostnameQuery = req.Query
@@ -701,8 +699,8 @@ func TestHostsUseDisplayIDs(t *testing.T) {
 	if !strings.Contains(getByIDQuery, "display_id: {_eq: $host_id}") || !strings.Contains(getByIDQuery, "id: {_eq: $host_id}") {
 		t.Fatalf("GetHostByID query = %s", getByIDQuery)
 	}
-	if !strings.Contains(getByIDQuery, "operation_id: {_eq: $operation_id}") {
-		t.Fatalf("GetHostByID must filter by operation_id: %s", getByIDQuery)
+	if strings.Contains(getByIDQuery, "operation_id: {_eq: $operation_id}") {
+		t.Fatalf("GetHostByID must not locally filter by operation_id: %s", getByIDQuery)
 	}
 	byName, err := client.GetHostByHostname(context.Background(), "host-a")
 	if err != nil {
@@ -711,8 +709,8 @@ func TestHostsUseDisplayIDs(t *testing.T) {
 	if byName.ID != 42 {
 		t.Fatalf("byName = %+v", byName)
 	}
-	if !strings.Contains(hostnameQuery, "operation_id: {_eq: $operation_id}") {
-		t.Fatalf("GetHostByHostname must filter by operation_id: %s", hostnameQuery)
+	if strings.Contains(hostnameQuery, "operation_id: {_eq: $operation_id}") {
+		t.Fatalf("GetHostByHostname must not locally filter by operation_id: %s", hostnameQuery)
 	}
 	callbacks, err := client.GetCallbacksForHost(context.Background(), "host-a")
 	if err != nil {
@@ -721,12 +719,12 @@ func TestHostsUseDisplayIDs(t *testing.T) {
 	if len(callbacks) != 1 || callbacks[0].OperationID != 1 {
 		t.Fatalf("callbacks = %+v", callbacks)
 	}
-	if !strings.Contains(callbacksQuery, "operation_id: {_eq: $operation_id}") {
-		t.Fatalf("GetCallbacksForHost must filter by operation_id: %s", callbacksQuery)
+	if strings.Contains(callbacksQuery, "operation_id: {_eq: $operation_id}") {
+		t.Fatalf("GetCallbacksForHost must not locally filter by operation_id: %s", callbacksQuery)
 	}
 }
 
-func TestHostMethodsRejectCrossOperationRows(t *testing.T) {
+func TestHostMethodsDoNotFilterCrossOperationRows(t *testing.T) {
 	client := v4NewClient(t, func(w http.ResponseWriter, r *http.Request) {
 		req := v4DecodeGQL(t, r)
 		if strings.Contains(req.Query, "whoami") {
@@ -740,18 +738,26 @@ func TestHostMethodsRejectCrossOperationRows(t *testing.T) {
 	})
 	client.SetCurrentOperation(1)
 
-	if _, err := client.GetHostByID(context.Background(), 42); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("GetHostByID cross-operation error = %v; want not found", err)
+	host, err := client.GetHostByID(context.Background(), 42)
+	if err != nil {
+		t.Fatalf("GetHostByID: %v", err)
 	}
-	if _, err := client.GetHostByHostname(context.Background(), "host-a"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("GetHostByHostname cross-operation error = %v; want not found", err)
+	if host.ID != 42 || host.OperationID != 999 {
+		t.Fatalf("GetHostByID = %+v; want row with operation_id 999", host)
+	}
+	byName, err := client.GetHostByHostname(context.Background(), "host-a")
+	if err != nil {
+		t.Fatalf("GetHostByHostname: %v", err)
+	}
+	if byName.ID != 42 || byName.OperationID != 999 {
+		t.Fatalf("GetHostByHostname = %+v; want row with operation_id 999", byName)
 	}
 	callbacks, err := client.GetCallbacksForHost(context.Background(), "host-a")
 	if err != nil {
 		t.Fatalf("GetCallbacksForHost: %v", err)
 	}
-	if len(callbacks) != 0 {
-		t.Fatalf("GetCallbacksForHost leaked cross-operation callbacks: %+v", callbacks)
+	if len(callbacks) != 1 || callbacks[0].OperationID != 999 {
+		t.Fatalf("GetCallbacksForHost = %+v; want cross-operation callback kept", callbacks)
 	}
 }
 
@@ -777,11 +783,23 @@ func TestHostMethodsResolveCurrentOperationFromWhoami(t *testing.T) {
 		v4WriteData(w, map[string]interface{}{"callback": []interface{}{cb}})
 	})
 
-	if _, err := client.GetHostByID(context.Background(), 42); err != nil {
-		t.Fatalf("GetHostByID: %v", err)
+	// GetHosts with 0 resolves the current operation via whoami and filters.
+	if _, err := client.GetHosts(context.Background(), 0); err != nil {
+		t.Fatalf("GetHosts: %v", err)
 	}
 	if len(callbackQueries) != 1 || callbackQueries[0].Variables["operation_id"] != float64(7) {
 		t.Fatalf("callback query operation scope = %+v", callbackQueries)
+	}
+
+	// GetHostByID is unfiltered and uses the cached operation without whoami.
+	if _, err := client.GetHostByID(context.Background(), 42); err != nil {
+		t.Fatalf("GetHostByID: %v", err)
+	}
+	if len(callbackQueries) != 2 {
+		t.Fatalf("callback queries = %d; want 2", len(callbackQueries))
+	}
+	if _, ok := callbackQueries[1].Variables["operation_id"]; ok {
+		t.Fatalf("GetHostByID must not send local operation_id: %+v", callbackQueries[1].Variables)
 	}
 }
 
@@ -1377,5 +1395,133 @@ func TestEventingTestFileTreatsNonFilePathAsContents(t *testing.T) {
 
 	if _, err := client.EventingTestFile(context.Background(), `{"name":"inline"}`, nil); err != nil {
 		t.Fatalf("EventingTestFile: %v", err)
+	}
+}
+
+func TestOperationOwnedNestedFieldsRemainPopulatedWithoutScopedFilters(t *testing.T) {
+	ctx := context.Background()
+	client := v4NewClient(t, func(w http.ResponseWriter, r *http.Request) {
+		req := v4DecodeGQL(t, r)
+		if _, ok := req.Variables["operation_id"]; ok {
+			t.Fatalf("query must not send local operation_id variable: %+v", req)
+		}
+		if strings.Contains(req.Query, "operation_id: {_eq: $operation_id}") {
+			t.Fatalf("query must not locally filter by operation_id: %s", req.Query)
+		}
+		switch {
+		case strings.Contains(req.Query, "createCredential("):
+			v4WriteData(w, map[string]interface{}{
+				"createCredential": map[string]interface{}{"status": "success", "error": nil, "id": 5},
+			})
+		case strings.Contains(req.Query, "credential(where: {id: {_eq: $id}})"):
+			v4WriteData(w, map[string]interface{}{
+				"credential": []interface{}{map[string]interface{}{
+					"id": 5, "type": "plaintext", "account": "alice", "realm": "lab",
+					"credential_text": "secret", "comment": "created", "operation_id": 7, "operator_id": 2,
+					"timestamp": "2026-01-01T00:00:00", "deleted": false, "metadata": nil,
+				}},
+			})
+		case strings.Contains(req.Query, "loadedcommands("):
+			v4WriteData(w, map[string]interface{}{
+				"loadedcommands": []interface{}{map[string]interface{}{
+					"id": 1, "command_id": 10, "callback_id": 5, "operator_id": 2, "version": 1,
+					"callback": map[string]interface{}{"operation_id": 7},
+					"command": map[string]interface{}{
+						"id": 10, "cmd": "ps", "payload_type_id": 3, "description": "list",
+						"help_cmd": "ps", "version": 1, "author": "test", "script_only": false,
+						"payloadtype": map[string]interface{}{"name": "poseidon"},
+					},
+				}},
+			})
+		case strings.Contains(req.Query, "callbacktoken(where: {callback_id: {_eq: $callback_id}}"):
+			v4WriteData(w, map[string]interface{}{
+				"callbacktoken": []interface{}{map[string]interface{}{
+					"id": 2, "callback_id": 5, "token_id": 9,
+					"callback": map[string]interface{}{"operation_id": 7},
+				}},
+			})
+		case strings.Contains(req.Query, "attacktask("):
+			v4WriteData(w, map[string]interface{}{
+				"attacktask": []interface{}{map[string]interface{}{
+					"id": 3, "attack_id": 4, "task_id": 12,
+					"task": map[string]interface{}{"operation_id": 7},
+				}},
+			})
+		case strings.Contains(req.Query, "buildparameterinstance(order_by:"):
+			v4WriteData(w, map[string]interface{}{
+				"buildparameterinstance": []interface{}{map[string]interface{}{
+					"id": 4, "payload_id": 11, "build_parameter_id": 6, "value": "v",
+					"creation_time": "2026-01-01T00:00:00",
+					"payload":       map[string]interface{}{"id": 11, "operation_id": 7},
+				}},
+			})
+		case strings.Contains(req.Query, "buildparameterinstance(where: {payload_id: {_eq: $payload_id}}"):
+			v4WriteData(w, map[string]interface{}{
+				"buildparameterinstance": []interface{}{map[string]interface{}{
+					"id": 4, "payload_id": 11, "build_parameter_id": 6, "value": "v",
+					"creation_time": "2026-01-01T00:00:00",
+					"payload":       map[string]interface{}{"id": 11, "operation_id": 7},
+					"buildparameter": map[string]interface{}{
+						"id": 6, "name": "param", "payload_type_id": 3, "description": "d",
+						"parameter_type": "String", "required": true, "default_value": "", "group_name": "g",
+					},
+				}},
+			})
+		default:
+			t.Fatalf("unexpected query: %s", req.Query)
+		}
+	})
+
+	cred, err := client.CreateCredential(ctx, &types.CreateCredentialRequest{
+		Type: "plaintext", Account: "alice", Realm: "lab", Credential: "secret",
+	})
+	if err != nil {
+		t.Fatalf("CreateCredential: %v", err)
+	}
+	if cred.ID != 5 || cred.OperationID != 7 {
+		t.Fatalf("CreateCredential = %+v; want id 5, operation_id 7", cred)
+	}
+
+	cmds, err := client.GetLoadedCommands(ctx, 5)
+	if err != nil {
+		t.Fatalf("GetLoadedCommands: %v", err)
+	}
+	if len(cmds) != 1 || cmds[0].OperationID != 7 {
+		t.Fatalf("GetLoadedCommands = %+v; want operation_id 7", cmds)
+	}
+
+	tokens, err := client.GetCallbackTokensByCallback(ctx, 5)
+	if err != nil {
+		t.Fatalf("GetCallbackTokensByCallback: %v", err)
+	}
+	if len(tokens) != 1 || tokens[0].OperationID != 7 {
+		t.Fatalf("GetCallbackTokensByCallback = %+v; want operation_id 7", tokens)
+	}
+
+	attacks, err := client.GetAttackByTask(ctx, 12)
+	if err != nil {
+		t.Fatalf("GetAttackByTask: %v", err)
+	}
+	if len(attacks) != 1 || attacks[0].OperationID != 7 {
+		t.Fatalf("GetAttackByTask = %+v; want operation_id 7", attacks)
+	}
+
+	allInstances, err := client.GetBuildParameterInstances(ctx)
+	if err != nil {
+		t.Fatalf("GetBuildParameterInstances: %v", err)
+	}
+	if len(allInstances) != 1 || allInstances[0].Payload == nil || allInstances[0].Payload.OperationID != 7 {
+		t.Fatalf("GetBuildParameterInstances = %+v; want payload operation_id 7", allInstances)
+	}
+
+	payloadInstances, err := client.GetBuildParameterInstancesByPayload(ctx, 11)
+	if err != nil {
+		t.Fatalf("GetBuildParameterInstancesByPayload: %v", err)
+	}
+	if len(payloadInstances) != 1 || payloadInstances[0].Payload == nil || payloadInstances[0].Payload.ID != 11 || payloadInstances[0].Payload.OperationID != 7 {
+		t.Fatalf("GetBuildParameterInstancesByPayload = %+v; want payload id 11, operation_id 7", payloadInstances)
+	}
+	if payloadInstances[0].BuildParameter == nil || payloadInstances[0].BuildParameter.Name != "param" {
+		t.Fatalf("GetBuildParameterInstancesByPayload buildparameter = %+v", payloadInstances[0].BuildParameter)
 	}
 }

@@ -204,18 +204,11 @@ func TestHandleGetLoadedCommandsResolvesDisplayID(t *testing.T) {
 					"active": true, "os": "Linux", "operation_id": 5,
 				}},
 			}
-		case strings.Contains(req.Query, "callback(where: {id: {_eq: $callback_id}") && strings.Contains(req.Query, "operation_id"):
-			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
-			return map[string]interface{}{
-				"callback": []interface{}{map[string]interface{}{"id": 244, "operation_id": 5}},
-			}
 		case strings.Contains(req.Query, "loadedcommands"):
 			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
 			return map[string]interface{}{
 				"loadedcommands": []interface{}{map[string]interface{}{
 					"id": 1, "command_id": 10, "callback_id": 244, "operator_id": 1, "version": 1,
-					"callback": map[string]interface{}{"operation_id": 5},
 					"command": map[string]interface{}{
 						"id": 10, "cmd": "ps", "payload_type_id": 2, "description": "list",
 						"help_cmd": "ps", "version": 1, "author": "test", "script_only": false,
@@ -267,18 +260,11 @@ func TestHandleGetCallbackTokensResolvesDisplayID(t *testing.T) {
 					"id": 244, "display_id": 7, "host": "host-7", "active": true, "operation_id": 5,
 				}},
 			}
-		case strings.Contains(req.Query, "callback(where: {id: {_eq: $callback_id}") && strings.Contains(req.Query, "operation_id"):
-			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
-			return map[string]interface{}{
-				"callback": []interface{}{map[string]interface{}{"id": 244, "operation_id": 5}},
-			}
 		case strings.Contains(req.Query, "callbacktoken"):
 			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
 			return map[string]interface{}{
 				"callbacktoken": []interface{}{map[string]interface{}{
 					"id": 5, "callback_id": 244, "token_id": 9,
-					"callback": map[string]interface{}{"operation_id": 5},
 				}},
 			}
 		default:
@@ -325,12 +311,6 @@ func TestHandleGetProcessesByCallbackResolvesDisplayID(t *testing.T) {
 					"id": 244, "display_id": 7, "host": "host-7", "active": true, "operation_id": 5,
 				}},
 			}
-		case strings.Contains(req.Query, "callback(where: {id: {_eq: $callback_id}") && strings.Contains(req.Query, "operation_id"):
-			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
-			return map[string]interface{}{
-				"callback": []interface{}{map[string]interface{}{"id": 244, "operation_id": 5}},
-			}
 		case strings.Contains(req.Query, "mythictree"):
 			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
 			return processResponse()
@@ -361,12 +341,6 @@ func TestHandleGetProcessTreeResolvesDisplayIDAndEmptyListSerializesArray(t *tes
 				"callback": []interface{}{map[string]interface{}{
 					"id": 244, "display_id": 7, "host": "host-7", "active": true, "operation_id": 5,
 				}},
-			}
-		case strings.Contains(req.Query, "callback(where: {id: {_eq: $callback_id}") && strings.Contains(req.Query, "operation_id"):
-			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
-			return map[string]interface{}{
-				"callback": []interface{}{map[string]interface{}{"id": 244, "operation_id": 5}},
 			}
 		case strings.Contains(req.Query, "mythictree"):
 			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
@@ -401,24 +375,16 @@ func TestHandleRequestOpsecBypassUsesDisplayID(t *testing.T) {
 	var mutationSeen bool
 	s, _ := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
 		switch {
-		case strings.Contains(req.Query, "task(where: {display_id: {_eq: $display_id}") && strings.Contains(req.Query, "command_name"):
+		case strings.Contains(req.Query, "task(where: {display_id: {_eq: $display_id}}"):
 			assert.Equal(t, 42, gqlInt(t, req.Variables, "display_id"))
 			if _, ok := req.Variables["operation_id"]; ok {
-				assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
+				t.Errorf("task lookup must not include operation_id variable: %v", req.Variables)
 			}
 			return map[string]interface{}{
 				"task": []interface{}{map[string]interface{}{
 					"id": 900, "display_id": 42, "command_name": "ls", "status": "blocked",
 					"callback_id": 244, "operation_id": 5,
 					"callback": map[string]interface{}{"display_id": 7},
-				}},
-			}
-		case strings.Contains(req.Query, "task(where: {display_id: {_eq: $display_id}") && strings.Contains(req.Query, "operation_id"):
-			assert.Equal(t, 42, gqlInt(t, req.Variables, "display_id"))
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
-			return map[string]interface{}{
-				"task": []interface{}{map[string]interface{}{
-					"id": 900, "display_id": 42, "operation_id": 5,
 				}},
 			}
 		case strings.Contains(req.Query, "requestOpsecBypass"):
@@ -441,14 +407,16 @@ func TestHandleRequestOpsecBypassUsesDisplayID(t *testing.T) {
 	assert.Equal(t, 42, m["task_id"])
 }
 
-func TestHandleGetHostByIDResolvesSyntheticHostID(t *testing.T) {
+func TestHandleGetHostByIDResolvesDisplayIDWithoutOperationScope(t *testing.T) {
 	s, requests := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
 		switch {
-		case strings.Contains(req.Query, "distinct_on: host"):
+		case strings.Contains(req.Query, "display_id: {_eq: $host_id}"):
+			assert.Equal(t, 1, gqlInt(t, req.Variables, "host_id"))
+			assert.NotContains(t, req.Variables, "operation_id")
 			return map[string]interface{}{
 				"callback": []interface{}{map[string]interface{}{
-					"host": "host-a", "os": "Linux", "architecture": "amd64",
-					"ip": "10.0.0.5", "operation_id": 5, "last_checkin": "2026-01-01T00:00:00",
+					"id": 244, "display_id": 1, "host": "host-a", "os": "Linux", "architecture": "amd64",
+					"ip": "10.0.0.5", "operation_id": 99, "last_checkin": "2026-01-01T00:00:00",
 				}},
 			}
 		default:
@@ -456,30 +424,27 @@ func TestHandleGetHostByIDResolvesSyntheticHostID(t *testing.T) {
 			return nil
 		}
 	})
-	s.mythicClient.SetCurrentOperation(5)
+	s.mythicClient.SetCurrentOperation(0)
 
 	res, meta, err := s.handleGetHostByID(context.Background(), nil, getHostByIDArgs{HostID: 1})
 	require.NoError(t, err)
 	require.NotNil(t, res)
 	host := meta.(*types.HostInfo)
 	assert.Equal(t, 1, host.ID)
+	assert.Equal(t, 99, host.OperationID, "Mythic response rows are not filtered locally by operation")
 	assert.Equal(t, "host-a", host.Hostname)
 	text := res.Content[0].(*mcp.TextContent).Text
 	assert.Contains(t, text, "host-a")
-
-	hostListReqs := findRequests(*requests, "distinct_on: host")
-	require.Len(t, hostListReqs, 1)
-	assert.Equal(t, 5, gqlInt(t, hostListReqs[0].Variables, "operation_id"))
-	assert.Empty(t, findRequests(*requests, "host_id"))
+	require.Len(t, *requests, 1)
+	assert.Empty(t, findRequests(*requests, "whoami"))
 }
 
-func TestHandleGetHostByIDFallsBackToCallbackLookup(t *testing.T) {
+func TestHandleGetHostByIDAcceptsInternalCallbackID(t *testing.T) {
 	s, _ := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
 		switch {
-		case strings.Contains(req.Query, "distinct_on: host"):
-			return map[string]interface{}{"callback": []interface{}{}}
 		case strings.Contains(req.Query, "id: {_eq: $host_id}"):
 			assert.Equal(t, 244, gqlInt(t, req.Variables, "host_id"))
+			assert.NotContains(t, req.Variables, "operation_id")
 			return map[string]interface{}{
 				"callback": []interface{}{map[string]interface{}{
 					"id": 244, "host": "host-244", "os": "Linux", "architecture": "amd64",
@@ -491,7 +456,6 @@ func TestHandleGetHostByIDFallsBackToCallbackLookup(t *testing.T) {
 			return nil
 		}
 	})
-	s.mythicClient.SetCurrentOperation(5)
 
 	_, meta, err := s.handleGetHostByID(context.Background(), nil, getHostByIDArgs{HostID: 244})
 	require.NoError(t, err)
@@ -503,10 +467,11 @@ func TestHandleGetHostByIDFallsBackToCallbackLookup(t *testing.T) {
 func TestHandleGetProcessesByHostUsesHostnameFilter(t *testing.T) {
 	s, requests := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
 		switch {
-		case strings.Contains(req.Query, "distinct_on: host"):
+		case strings.Contains(req.Query, "display_id: {_eq: $host_id}"):
+			assert.NotContains(t, req.Variables, "operation_id")
 			return map[string]interface{}{
 				"callback": []interface{}{map[string]interface{}{
-					"host": "host-a", "os": "Linux", "architecture": "amd64",
+					"id": 244, "display_id": 1, "host": "host-a", "os": "Linux", "architecture": "amd64",
 					"ip": "10.0.0.5", "operation_id": 5, "last_checkin": "2026-01-01T00:00:00",
 				}},
 			}
@@ -531,7 +496,7 @@ func TestHandleGetProcessesByHostUsesHostnameFilter(t *testing.T) {
 			return nil
 		}
 	})
-	s.mythicClient.SetCurrentOperation(5)
+	s.mythicClient.SetCurrentOperation(0)
 
 	res, meta, err := s.handleGetProcessesByHost(context.Background(), nil, getProcessesByHostArgs{HostID: 1})
 	require.NoError(t, err)
@@ -541,21 +506,25 @@ func TestHandleGetProcessesByHostUsesHostnameFilter(t *testing.T) {
 	text := res.Content[0].(*mcp.TextContent).Text
 	assert.Contains(t, text, "host")
 
-	hostListReqs := findRequests(*requests, "distinct_on: host")
-	require.Len(t, hostListReqs, 1)
+	hostReqs := findRequests(*requests, "display_id: {_eq: $host_id}")
+	require.Len(t, hostReqs, 1)
 	procReqs := findRequests(*requests, "mythictree")
 	require.Len(t, procReqs, 1)
+	assert.Empty(t, findRequests(*requests, "whoami"))
 }
 
 func TestHandleGetCallbacksForHostUnknownHostReturnsNotFound(t *testing.T) {
 	s, requests := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
 		switch {
 		case strings.Contains(req.Query, "limit: 1"):
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
-			// GetHostByHostname existence fallback.
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Errorf("host lookup must not include operation_id variable: %v", req.Variables)
+			}
 			return map[string]interface{}{"callback": []interface{}{}}
-		case strings.Contains(req.Query, "callback(where: {host: {_ilike: $hostname}, operation_id: {_eq: $operation_id}}, order_by: {last_checkin: desc})"):
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
+		case strings.Contains(req.Query, "callback(where: {host: {_ilike: $hostname}}, order_by: {last_checkin: desc})"):
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Errorf("callback host query must not include operation_id variable: %v", req.Variables)
+			}
 			return map[string]interface{}{"callback": []interface{}{}}
 		default:
 			t.Fatalf("unexpected query: %s", req.Query)
@@ -570,7 +539,7 @@ func TestHandleGetCallbacksForHostUnknownHostReturnsNotFound(t *testing.T) {
 	require.Len(t, *requests, 2)
 }
 
-func TestHandleGetHostByIDPropagatesGetHostsError(t *testing.T) {
+func TestHandleGetHostByIDPropagatesLookupError(t *testing.T) {
 	var queryCount int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		queryCount++
@@ -586,17 +555,17 @@ func TestHandleGetHostByIDPropagatesGetHostsError(t *testing.T) {
 	s, err := NewServer(&config.Config{MythicURL: srv.URL, APIToken: "mtk_test", SSL: false})
 	require.NoError(t, err)
 	defer s.Close()
-	s.mythicClient.SetCurrentOperation(5)
 
 	_, _, err = s.handleGetHostByID(context.Background(), nil, getHostByIDArgs{HostID: 1})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to list hosts")
-	assert.Equal(t, 1, queryCount, "must not fall back to GetHostByID after GetHosts error")
+	assert.Contains(t, err.Error(), "failed to query host")
+	assert.Equal(t, 1, queryCount)
 }
 
-func TestHandleGetHostByIDRejectsCrossOperationHost(t *testing.T) {
+func TestHandleGetHostByIDReturnsOperationFromMythicWithoutLocalFiltering(t *testing.T) {
 	s, _ := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
-		if strings.Contains(req.Query, "distinct_on: host") {
+		if strings.Contains(req.Query, "display_id: {_eq: $host_id}") {
+			assert.NotContains(t, req.Variables, "operation_id")
 			return map[string]interface{}{
 				"callback": []interface{}{map[string]interface{}{
 					"host": "host-a", "os": "Linux", "architecture": "amd64",
@@ -607,11 +576,45 @@ func TestHandleGetHostByIDRejectsCrossOperationHost(t *testing.T) {
 		t.Fatalf("unexpected query: %s", req.Query)
 		return nil
 	})
-	s.mythicClient.SetCurrentOperation(5)
 
-	_, _, err := s.handleGetHostByID(context.Background(), nil, getHostByIDArgs{HostID: 1})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "belongs to operation 6")
+	_, meta, err := s.handleGetHostByID(context.Background(), nil, getHostByIDArgs{HostID: 1})
+	require.NoError(t, err)
+	host := meta.(*types.HostInfo)
+	assert.Equal(t, 6, host.OperationID, "Mythic response rows are not filtered locally by operation")
+	assert.Equal(t, "host-a", host.Hostname)
+}
+
+func TestHandleSearchResponsesForwardsOperationIDToMythic(t *testing.T) {
+	s, requests := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
+		if !strings.Contains(req.Query, "response(where: {operation_id: {_eq: $operation_id}") {
+			t.Fatalf("unexpected query: %s", req.Query)
+		}
+		assert.Equal(t, 99, gqlInt(t, req.Variables, "operation_id"))
+		return map[string]interface{}{
+			"response": []interface{}{map[string]interface{}{
+				"id": 1, "response_text": "found needle here", "timestamp": "2026-01-01T00:00:00",
+				"task_id": 10, "operation_id": 99,
+				"task": map[string]interface{}{
+					"id": 10, "command_name": "ps", "status": "completed", "callback_id": 7,
+					"callback": map[string]interface{}{"id": 7, "host": "host-a", "user": "alice"},
+				},
+			}},
+		}
+	})
+
+	res, meta, err := s.handleSearchResponses(context.Background(), nil, searchResponsesArgs{
+		OperationID: 99,
+		SearchTerm:  "needle",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	m := meta.(map[string]any)
+	assert.Equal(t, 1, m["count"])
+	responses := m["items"].([]*types.Response)
+	require.Len(t, responses, 1)
+	assert.Equal(t, 99, responses[0].OperationID)
+	assert.Contains(t, res.Content[0].(*mcp.TextContent).Text, "in operation 99")
+	require.Len(t, *requests, 1)
 }
 
 func TestHandleGetTagsResolvesCallbackDisplayID(t *testing.T) {
@@ -624,17 +627,11 @@ func TestHandleGetTagsResolvesCallbackDisplayID(t *testing.T) {
 					"id": 244, "display_id": 7, "host": "host-7", "active": true, "operation_id": 5,
 				}},
 			}
-		case strings.Contains(req.Query, "VerifyTagSource"):
-			assert.Equal(t, 244, gqlInt(t, req.Variables, "id"))
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
-			return map[string]interface{}{
-				"callback": []interface{}{map[string]interface{}{
-					"id": 244, "operation_id": 5,
-				}},
-			}
 		case strings.Contains(req.Query, "tag(where: {source: {_eq: $source}"):
 			assert.Equal(t, "callback", req.Variables["source"])
-			assert.Equal(t, 5, gqlInt(t, req.Variables, "operation_id"))
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Errorf("tags query must not include operation_id variable: %v", req.Variables)
+			}
 			return map[string]interface{}{
 				"tag": []interface{}{
 					map[string]interface{}{
@@ -643,6 +640,10 @@ func TestHandleGetTagsResolvesCallbackDisplayID(t *testing.T) {
 					},
 					map[string]interface{}{
 						"id": 2, "tagtype_id": 2, "source": "callback",
+						"operation_id": 99, "callback_id": 244,
+					},
+					map[string]interface{}{
+						"id": 3, "tagtype_id": 2, "source": "callback",
 						"operation_id": 5, "callback_id": 999,
 					},
 				},
@@ -657,8 +658,13 @@ func TestHandleGetTagsResolvesCallbackDisplayID(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, res)
 	m := meta.(map[string]interface{})
-	// Only the tag whose internal callback_id matches 244 should be returned.
-	assert.Equal(t, 1, m["count"])
+	// Only tags whose internal callback_id matches 244 are returned; rows from
+	// other operations are not filtered out locally.
+	assert.Equal(t, 2, m["count"])
+	items := m["items"].([]*types.Tag)
+	require.Len(t, items, 2)
+	assert.Equal(t, 5, items[0].OperationID)
+	assert.Equal(t, 99, items[1].OperationID)
 	text := res.Content[0].(*mcp.TextContent).Text
 	assert.Contains(t, text, "callback 7")
 
@@ -666,15 +672,15 @@ func TestHandleGetTagsResolvesCallbackDisplayID(t *testing.T) {
 	require.Len(t, cbReqs, 1)
 }
 
-func TestSearchTasksGraphQLFailsClosedOnMalformedOperationRows(t *testing.T) {
+func TestSearchTasksGraphQLDoesNotFilterByOperation(t *testing.T) {
 	s, requests := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
 		if !strings.Contains(req.Query, "query SearchTasks") {
 			t.Fatalf("unexpected query: %s", req.Query)
-			return nil
 		}
 		where, _ := req.Variables["where"].(map[string]interface{})
-		opEq, _ := where["operation_id"].(map[string]interface{})
-		assert.Equal(t, float64(5), opEq["_eq"])
+		assert.NotContains(t, where, "operation_id")
+		cmdEq, _ := where["command_name"].(map[string]interface{})
+		assert.Equal(t, "ps", cmdEq["_eq"])
 		return map[string]interface{}{
 			"task": []interface{}{
 				map[string]interface{}{"id": 1, "display_id": 1, "operation_id": 5},
@@ -686,27 +692,38 @@ func TestSearchTasksGraphQLFailsClosedOnMalformedOperationRows(t *testing.T) {
 		}
 	})
 
-	tasks, err := s.searchTasksGraphQL(context.Background(), 5, "ps", "", 0, 50)
+	tasks, err := s.searchTasksGraphQL(context.Background(), "ps", "", 0, 50)
 	require.NoError(t, err)
-	require.Len(t, tasks, 1, "only rows with a numeric operation_id matching the current operation may be returned")
-	assert.Equal(t, float64(1), tasks[0]["id"])
+	require.Len(t, tasks, 5, "rows from any operation must be returned unfiltered")
+	for i, task := range tasks {
+		assert.Equal(t, float64(i+1), task["id"])
+	}
 	assert.Len(t, *requests, 1)
-
-	_, err = s.searchTasksGraphQL(context.Background(), 0, "ps", "", 0, 50)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "permission denied")
-	assert.Len(t, *requests, 1, "unresolved search must fail before querying Mythic")
 }
 
-func TestBulkTaskRetrievalRejectsUnresolvedOperation(t *testing.T) {
+func TestBulkTaskRetrievalWorksWithoutCurrentOperation(t *testing.T) {
+	var whoamiCalls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeGQLRequest(t, r)
-		if strings.Contains(req.Query, "whoami") {
+		switch {
+		case strings.Contains(req.Query, "whoami"):
+			whoamiCalls++
 			writeGQLData(w, whoamiData(0, "", "claude"))
-			return
+		case strings.Contains(req.Query, "task(where: {display_id: {_in:"):
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Errorf("bulk task query must not include operation_id variable: %v", req.Variables)
+			}
+			writeGQLData(w, map[string]interface{}{
+				"task": []interface{}{
+					map[string]interface{}{"id": 10, "display_id": 1, "operation_id": 5, "callback_id": 100},
+					map[string]interface{}{"id": 20, "display_id": 2, "operation_id": 99, "callback_id": 100},
+					map[string]interface{}{"id": 30, "display_id": 3, "callback_id": 100},
+				},
+			})
+		default:
+			t.Errorf("unexpected query: %s", req.Query)
+			http.Error(w, "unexpected query", http.StatusBadRequest)
 		}
-		t.Errorf("unexpected query: %s", req.Query)
-		http.Error(w, "unexpected query", http.StatusBadRequest)
 	}))
 	defer srv.Close()
 
@@ -718,60 +735,116 @@ func TestBulkTaskRetrievalRejectsUnresolvedOperation(t *testing.T) {
 	require.NoError(t, err)
 	defer s.Close()
 
-	_, _, err = s.handleGetTasksBatch(context.Background(), nil, getTasksBatchArgs{TaskIDs: []int{1}})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "permission denied")
-	assert.Contains(t, err.Error(), "no current operation")
+	res, structured, err := s.handleGetTasksBatch(context.Background(), nil, getTasksBatchArgs{TaskIDs: []int{1, 2, 3}})
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	m := structured.(map[string]interface{})
+	assert.Equal(t, 3, m["count"])
+	items := m["items"].([]*mythic.Task)
+	require.Len(t, items, 3)
+	assert.Equal(t, 5, items[0].OperationID)
+	assert.Equal(t, 99, items[1].OperationID)
+	assert.Equal(t, 0, items[2].OperationID)
+	assert.Equal(t, 0, whoamiCalls, "bulk task lookup must not require a current operation")
+	text := res.Content[0].(*mcp.TextContent).Text
+	assert.Contains(t, text, "Retrieved 3 of 3 requested tasks")
 }
 
-func TestProcessTreeFilterRecursivelyEnforcesOperation(t *testing.T) {
-	rootA := &types.ProcessTree{
-		Process: &types.Process{ID: 1, ProcessID: 10, OperationID: 5},
-		Children: []*types.ProcessTree{
-			{
-				Process: &types.Process{ID: 2, ProcessID: 20, OperationID: 5},
-				Children: []*types.ProcessTree{
-					{Process: &types.Process{ID: 3, ProcessID: 30, OperationID: 6}},
-					{Process: &types.Process{ID: 4, ProcessID: 40, OperationID: 0}},
+func TestGetProcessTreeKeepsCrossOperationNodesUnfiltered(t *testing.T) {
+	s, _ := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
+		switch {
+		case strings.Contains(req.Query, "display_id: {_eq: $displayID}"):
+			return map[string]interface{}{
+				"callback": []interface{}{map[string]interface{}{
+					"id": 244, "display_id": 7, "host": "host-7", "active": true, "operation_id": 5,
+				}},
+			}
+		case strings.Contains(req.Query, "mythictree"):
+			assert.Equal(t, 244, gqlInt(t, req.Variables, "callback_id"))
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Errorf("process query must not include operation_id variable: %v", req.Variables)
+			}
+			return map[string]interface{}{
+				"mythictree": []interface{}{
+					map[string]interface{}{
+						"id": 1, "name": "init", "host": "host-7", "operation_id": 5,
+						"callback_id": 244,
+						"metadata":    map[string]interface{}{"process_id": 10, "parent_process_id": 0},
+						"timestamp":   "2026-01-01T00:00:00",
+					},
+					map[string]interface{}{
+						"id": 2, "name": "child", "host": "host-7", "operation_id": 6,
+						"callback_id": 244,
+						"metadata":    map[string]interface{}{"process_id": 20, "parent_process_id": 10},
+						"timestamp":   "2026-01-01T00:00:00",
+					},
+					map[string]interface{}{
+						"id": 3, "name": "grandchild", "host": "host-7", "operation_id": 0,
+						"callback_id": 244,
+						"metadata":    map[string]interface{}{"process_id": 30, "parent_process_id": 20},
+						"timestamp":   "2026-01-01T00:00:00",
+					},
 				},
-			},
-			{
-				Process: &types.Process{ID: 5, ProcessID: 50, OperationID: 99},
-				Children: []*types.ProcessTree{
-					{Process: &types.Process{ID: 6, ProcessID: 60, OperationID: 5}},
-				},
-			},
-		},
-	}
-	rootBad := &types.ProcessTree{
-		Process:  &types.Process{ID: 7, ProcessID: 70, OperationID: 99},
-		Children: []*types.ProcessTree{{Process: &types.Process{ID: 8, ProcessID: 80, OperationID: 5}}},
-	}
+			}
+		default:
+			t.Fatalf("unexpected query: %s", req.Query)
+			return nil
+		}
+	})
 
-	filtered := filterProcessTreeByOperation([]*types.ProcessTree{rootA, rootBad}, 5)
-	require.Len(t, filtered, 1)
-	require.NotNil(t, filtered[0].Process)
-	assert.Equal(t, 1, filtered[0].Process.ID)
-	require.Len(t, filtered[0].Children, 1, "cross-operation siblings must be dropped at every level")
-	assert.Equal(t, 2, filtered[0].Children[0].Process.ID)
-	assert.Empty(t, filtered[0].Children[0].Children, "nested children in other/zero operations must be dropped")
-	data, err := json.Marshal(filtered)
+	_, meta, err := s.handleGetProcessTree(context.Background(), nil, getProcessTreeArgs{CallbackID: 7})
+	require.NoError(t, err)
+	m := meta.(map[string]interface{})
+	assert.Equal(t, 1, m["count"])
+	roots := m["items"].([]*types.ProcessTree)
+	require.Len(t, roots, 1)
+	assert.Equal(t, 10, roots[0].Process.ProcessID)
+	assert.Equal(t, 5, roots[0].Process.OperationID)
+	require.Len(t, roots[0].Children, 1)
+	assert.Equal(t, 20, roots[0].Children[0].Process.ProcessID)
+	assert.Equal(t, 6, roots[0].Children[0].Process.OperationID)
+	require.Len(t, roots[0].Children[0].Children, 1)
+	assert.Equal(t, 30, roots[0].Children[0].Children[0].Process.ProcessID)
+	assert.Equal(t, 0, roots[0].Children[0].Children[0].Process.OperationID)
+
+	data, err := json.Marshal(m)
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), `"Children":null`)
-
-	assert.Empty(t, filterProcessTreeByOperation([]*types.ProcessTree{rootA}, 0),
-		"unresolved current operation must return no tree nodes")
 }
 
-func TestProcessHandlersRejectUnresolvedOperation(t *testing.T) {
+func TestProcessHandlersWorkWithoutCurrentOperation(t *testing.T) {
+	var whoamiCalls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeGQLRequest(t, r)
-		if strings.Contains(req.Query, "whoami") {
+		switch {
+		case strings.Contains(req.Query, "whoami"):
+			whoamiCalls++
 			writeGQLData(w, whoamiData(0, "", "claude"))
-			return
+		case strings.Contains(req.Query, "display_id: {_eq: $displayID}"):
+			writeGQLData(w, map[string]interface{}{
+				"callback": []interface{}{map[string]interface{}{
+					"id": 244, "display_id": 7, "host": "host-7", "active": true, "operation_id": 5,
+				}},
+			})
+		case strings.Contains(req.Query, "mythictree"):
+			writeGQLData(w, map[string]interface{}{
+				"mythictree": []interface{}{
+					map[string]interface{}{
+						"id": 1, "name": "init", "host": "host-7", "operation_id": 5, "callback_id": 244,
+						"metadata":  map[string]interface{}{"process_id": 10, "parent_process_id": 0},
+						"timestamp": "2026-01-01T00:00:00",
+					},
+					map[string]interface{}{
+						"id": 2, "name": "other", "host": "host-7", "operation_id": 6, "callback_id": 244,
+						"metadata":  map[string]interface{}{"process_id": 20, "parent_process_id": 0},
+						"timestamp": "2026-01-01T00:00:00",
+					},
+				},
+			})
+		default:
+			t.Errorf("unexpected query: %s", req.Query)
+			http.Error(w, "unexpected query", http.StatusBadRequest)
 		}
-		t.Errorf("unexpected query: %s", req.Query)
-		http.Error(w, "unexpected query", http.StatusBadRequest)
 	}))
 	defer srv.Close()
 
@@ -783,15 +856,20 @@ func TestProcessHandlersRejectUnresolvedOperation(t *testing.T) {
 	require.NoError(t, err)
 	defer s.Close()
 
-	_, _, err = s.handleGetProcesses(context.Background(), nil, getProcessesArgs{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "permission denied")
+	res, meta, err := s.handleGetProcesses(context.Background(), nil, getProcessesArgs{})
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	assert.Equal(t, 2, meta.(map[string]interface{})["count"])
 
-	_, _, err = s.handleGetProcessesByCallback(context.Background(), nil, getProcessesByCallbackArgs{CallbackID: 7})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "permission denied")
+	res, meta, err = s.handleGetProcessesByCallback(context.Background(), nil, getProcessesByCallbackArgs{CallbackID: 7})
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	assert.Equal(t, 2, meta.(map[string]interface{})["count"])
 
-	_, _, err = s.handleGetProcessTree(context.Background(), nil, getProcessTreeArgs{CallbackID: 7})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "permission denied")
+	res, meta, err = s.handleGetProcessTree(context.Background(), nil, getProcessTreeArgs{CallbackID: 7})
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	assert.Equal(t, 2, meta.(map[string]interface{})["count"])
+
+	assert.Equal(t, 0, whoamiCalls, "process list queries must not require a current operation")
 }

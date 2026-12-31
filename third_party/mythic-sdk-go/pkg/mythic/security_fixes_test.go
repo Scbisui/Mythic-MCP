@@ -3,7 +3,6 @@ package mythic
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -82,37 +81,34 @@ func TestConcurrentAuthSnapshotWithTokenRefresh(t *testing.T) {
 	}
 }
 
-func TestZeroOrMissingOperationIDRejected(t *testing.T) {
+func TestZeroOrMissingOperationIDRowsKept(t *testing.T) {
 	ctx := context.Background()
 	client := v4NewClient(t, func(w http.ResponseWriter, r *http.Request) {
 		req := v4DecodeGQL(t, r)
-		switch {
-		case strings.Contains(req.Query, "callback(") && strings.Contains(req.Query, "display_id: {_eq: $displayID}"):
+		if strings.Contains(req.Query, "whoami") {
+			t.Fatalf("unfiltered queries must not call whoami: %s", req.Query)
+		}
+		switch v4RootField(req.Query) {
+		case "callback":
 			v4WriteData(w, map[string]interface{}{
 				"callback": []interface{}{map[string]interface{}{
 					"id": 5, "display_id": 5, "host": "h", "operation_id": 0,
 				}},
 			})
-		case strings.Contains(req.Query, "callback("):
-			v4WriteData(w, map[string]interface{}{
-				"callback": []interface{}{map[string]interface{}{
-					"id": 5, "display_id": 5, "host": "h", "operation_id": 0,
-				}},
-			})
-		case strings.Contains(req.Query, "task("):
+		case "task":
 			v4WriteData(w, map[string]interface{}{
 				"task": []interface{}{map[string]interface{}{
 					"id": 5, "display_id": 5, "operation_id": 0,
 					"callback": map[string]interface{}{"display_id": 5},
 				}},
 			})
-		case strings.Contains(req.Query, "filemeta("):
+		case "filemeta":
 			v4WriteData(w, map[string]interface{}{
 				"filemeta": []interface{}{map[string]interface{}{
 					"id": 5, "agent_file_id": "uuid", "operation_id": 0,
 				}},
 			})
-		case strings.Contains(req.Query, "response("):
+		case "response":
 			v4WriteData(w, map[string]interface{}{
 				"response": []interface{}{map[string]interface{}{
 					"id": 5, "task_id": 1, "operation_id": 0, "response_text": "x",
@@ -128,23 +124,21 @@ func TestZeroOrMissingOperationIDRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetAllCallbacks: %v", err)
 	}
-	if len(callbacks) != 0 {
-		t.Fatalf("GetAllCallbacks returned %d rows with missing operation_id; want 0", len(callbacks))
+	if len(callbacks) != 1 || callbacks[0].OperationID != 0 {
+		t.Fatalf("GetAllCallbacks returned %+v; want 1 row with operation_id 0", callbacks)
 	}
 
-	for _, tc := range []struct {
-		name string
-		call func() error
-	}{
-		{"GetCallbackByID", func() error { _, err := client.GetCallbackByID(ctx, 5); return err }},
-		{"GetTask", func() error { _, err := client.GetTask(ctx, 5); return err }},
-		{"GetFileByID", func() error { _, err := client.GetFileByID(ctx, "uuid"); return err }},
-		{"GetResponseByID", func() error { _, err := client.GetResponseByID(ctx, 5); return err }},
-	} {
-		err := tc.call()
-		if !errors.Is(err, ErrPermissionDenied) && !errors.Is(err, ErrNotFound) {
-			t.Errorf("%s: error = %v; want ownership rejection", tc.name, err)
-		}
+	if cb, err := client.GetCallbackByID(ctx, 5); err != nil || cb.ID != 5 {
+		t.Fatalf("GetCallbackByID = %+v, %v; want callback 5", cb, err)
+	}
+	if task, err := client.GetTask(ctx, 5); err != nil || task.ID != 5 {
+		t.Fatalf("GetTask = %+v, %v; want task 5", task, err)
+	}
+	if file, err := client.GetFileByID(ctx, "uuid"); err != nil || file.ID != 5 {
+		t.Fatalf("GetFileByID = %+v, %v; want file 5", file, err)
+	}
+	if resp, err := client.GetResponseByID(ctx, 5); err != nil || resp.ID != 5 {
+		t.Fatalf("GetResponseByID = %+v, %v; want response 5", resp, err)
 	}
 }
 
@@ -236,109 +230,48 @@ func TestDeleteTagTypeUsesDeleteAction(t *testing.T) {
 	}
 }
 
-func TestC2InstanceMutationsVerifyOperationOwnership(t *testing.T) {
+func TestC2InstanceMutationsDoNotVerifyOperationOwnership(t *testing.T) {
 	ctx := context.Background()
-	cases := []struct {
-		name       string
-		verifyRows []interface{}
-		wantErr    bool
-		call       func(*Client) error
-	}{
-		{
-			name: "create verified in pinned operation",
-			verifyRows: []interface{}{map[string]interface{}{
-				"id": 10, "instance_name": "inst", "operation_id": 1,
-			}},
-			call: func(c *Client) error {
-				return c.CreateC2Instance(ctx, &types.CreateC2InstanceRequest{
-					C2ProfileID: 2, InstanceName: "inst", C2Instance: `{"callback_host":"http://127.0.0.1"}`,
-				})
-			},
-		},
-		{
-			name:       "create fails closed when rows not in pinned operation",
-			verifyRows: []interface{}{},
-			wantErr:    true,
-			call: func(c *Client) error {
-				return c.CreateC2Instance(ctx, &types.CreateC2InstanceRequest{
-					C2ProfileID: 2, InstanceName: "inst", C2Instance: `{"callback_host":"http://127.0.0.1"}`,
-				})
-			},
-		},
-		{
-			name: "create fails closed when row reports another operation",
-			verifyRows: []interface{}{map[string]interface{}{
-				"id": 11, "instance_name": "inst", "operation_id": 0,
-			}},
-			wantErr: true,
-			call: func(c *Client) error {
-				return c.CreateC2Instance(ctx, &types.CreateC2InstanceRequest{
-					C2ProfileID: 2, InstanceName: "inst", C2Instance: `{"callback_host":"http://127.0.0.1"}`,
-				})
-			},
-		},
-		{
-			name: "import verified in pinned operation",
-			verifyRows: []interface{}{map[string]interface{}{
-				"id": 12, "instance_name": "imported", "operation_id": 1,
-			}},
-			call: func(c *Client) error {
-				return c.ImportC2Instance(ctx, &types.ImportC2InstanceRequest{
-					C2ProfileName: "http", InstanceName: "imported", C2Instance: `{"callback_host":"http://127.0.0.1"}`,
-				})
-			},
-		},
-		{
-			name:       "import fails closed when rows not in pinned operation",
-			verifyRows: []interface{}{},
-			wantErr:    true,
-			call: func(c *Client) error {
-				return c.ImportC2Instance(ctx, &types.ImportC2InstanceRequest{
-					C2ProfileName: "http", InstanceName: "imported", C2Instance: `{"callback_host":"http://127.0.0.1"}`,
-				})
-			},
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			var verified bool
-			client := v4NewClient(t, func(w http.ResponseWriter, r *http.Request) {
-				req := v4DecodeGQL(t, r)
-				switch {
-				case strings.Contains(req.Query, "c2profileparametersinstance"):
-					verified = true
-					if op := req.Variables["operation_id"]; op != float64(1) && op != 1 {
-						t.Errorf("verification operation_id = %#v; want 1", op)
-					}
-					v4WriteData(w, map[string]interface{}{
-						"c2profileparametersinstance": tc.verifyRows,
-					})
-				case strings.Contains(req.Query, "createC2Instance"):
-					v4WriteData(w, map[string]interface{}{
-						"createC2Instance": map[string]interface{}{"status": "success", "error": ""},
-					})
-				case strings.Contains(req.Query, "importC2Instance"):
-					v4WriteData(w, map[string]interface{}{
-						"importC2Instance": map[string]interface{}{"status": "success", "error": ""},
-					})
-				default:
-					t.Fatalf("unexpected query: %s", req.Query)
-				}
+	var createCalls, importCalls int
+	client := v4NewClient(t, func(w http.ResponseWriter, r *http.Request) {
+		req := v4DecodeGQL(t, r)
+		field := v4RootField(req.Query)
+		switch field {
+		case "c2profileparametersinstance":
+			t.Fatalf("C2 instance mutation must not run local ownership verification: %s", req.Query)
+		case "createC2Instance":
+			createCalls++
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Fatalf("createC2Instance must not send local operation_id: %+v", req.Variables)
+			}
+			v4WriteData(w, map[string]interface{}{
+				"createC2Instance": map[string]interface{}{"status": "success", "error": ""},
 			})
-			client.SetCurrentOperation(1)
+		case "importC2Instance":
+			importCalls++
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Fatalf("importC2Instance must not send local operation_id: %+v", req.Variables)
+			}
+			v4WriteData(w, map[string]interface{}{
+				"importC2Instance": map[string]interface{}{"status": "success", "error": ""},
+			})
+		default:
+			t.Fatalf("unexpected query: %s", req.Query)
+		}
+	})
+	client.SetCurrentOperation(1)
 
-			err := tc.call(client)
-			if tc.wantErr {
-				if !errors.Is(err, ErrPermissionDenied) {
-					t.Fatalf("error = %v; want ErrPermissionDenied", err)
-				}
-			} else if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if !verified {
-				t.Fatal("C2 instance mutation did not verify persisted operation ownership")
-			}
-		})
+	if err := client.CreateC2Instance(ctx, &types.CreateC2InstanceRequest{
+		C2ProfileID: 2, InstanceName: "inst", C2Instance: `{"callback_host":"http://127.0.0.1"}`,
+	}); err != nil {
+		t.Fatalf("CreateC2Instance: %v", err)
+	}
+	if err := client.ImportC2Instance(ctx, &types.ImportC2InstanceRequest{
+		C2ProfileName: "http", InstanceName: "imported", C2Instance: `{"callback_host":"http://127.0.0.1"}`,
+	}); err != nil {
+		t.Fatalf("ImportC2Instance: %v", err)
+	}
+	if createCalls != 1 || importCalls != 1 {
+		t.Fatalf("createCalls=%d importCalls=%d; want 1, 1", createCalls, importCalls)
 	}
 }

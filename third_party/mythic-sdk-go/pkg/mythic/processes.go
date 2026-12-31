@@ -89,44 +89,31 @@ func (m *mythictreeProcess) toProcess() *types.Process {
 	}
 }
 
-// GetProcesses retrieves all processes for the current operation.
+// GetProcesses retrieves all processes.
 // Processes in Mythic are stored in the mythictree table with tree_type = "process".
 func (c *Client) GetProcesses(ctx context.Context) ([]*types.Process, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetProcesses", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
-		Mythictree []mythictreeProcess `graphql:"mythictree(where: {tree_type: {_eq: \"process\"}, operation_id: {_eq: $operation_id}, deleted: {_eq: false}}, order_by: {timestamp: desc})"`
+		Mythictree []mythictreeProcess `graphql:"mythictree(where: {tree_type: {_eq: \"process\"}, deleted: {_eq: false}}, order_by: {timestamp: desc})"`
 	}
 
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
-
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, nil)
 	if err != nil {
 		return nil, WrapError("GetProcesses", err, "failed to query processes")
 	}
 
-	processes := make([]*types.Process, 0, len(query.Mythictree))
-	for _, mt := range query.Mythictree {
-		if !sameOperationRow(mt.OperationID, operationID) {
-			continue
-		}
-		processes = append(processes, mt.toProcess())
+	processes := make([]*types.Process, len(query.Mythictree))
+	for i, mt := range query.Mythictree {
+		processes[i] = mt.toProcess()
 	}
 
 	return processes, nil
 }
 
 // GetProcessesByOperation retrieves processes for a specific operation.
-// A nonzero operationID must match the client's pinned/current operation.
 func (c *Client) GetProcessesByOperation(ctx context.Context, operationID int) ([]*types.Process, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -150,12 +137,9 @@ func (c *Client) GetProcessesByOperation(ctx context.Context, operationID int) (
 		return nil, WrapError("GetProcessesByOperation", err, "failed to query processes")
 	}
 
-	processes := make([]*types.Process, 0, len(query.Mythictree))
-	for _, mt := range query.Mythictree {
-		if !sameOperationRow(mt.OperationID, operationID) {
-			continue
-		}
-		processes = append(processes, mt.toProcess())
+	processes := make([]*types.Process, len(query.Mythictree))
+	for i, mt := range query.Mythictree {
+		processes[i] = mt.toProcess()
 	}
 
 	return processes, nil
@@ -171,34 +155,22 @@ func (c *Client) GetProcessesByCallback(ctx context.Context, callbackID int) ([]
 		return nil, WrapError("GetProcessesByCallback", ErrInvalidInput, "callback ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetProcessesByCallback", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyCallbackOperation(ctx, "GetProcessesByCallback", callbackID, operationID); err != nil {
-		return nil, err
-	}
-
 	var query struct {
-		Mythictree []mythictreeProcess `graphql:"mythictree(where: {tree_type: {_eq: \"process\"}, operation_id: {_eq: $operation_id}, callback_id: {_eq: $callback_id}, deleted: {_eq: false}}, order_by: {name: asc})"`
+		Mythictree []mythictreeProcess `graphql:"mythictree(where: {tree_type: {_eq: \"process\"}, callback_id: {_eq: $callback_id}, deleted: {_eq: false}}, order_by: {name: asc})"`
 	}
 
 	variables := map[string]interface{}{
-		"callback_id":  callbackID,
-		"operation_id": operationID,
+		"callback_id": callbackID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetProcessesByCallback", err, "failed to query processes")
 	}
 
-	processes := make([]*types.Process, 0, len(query.Mythictree))
-	for _, mt := range query.Mythictree {
-		if !sameOperationRow(mt.OperationID, operationID) {
-			continue
-		}
-		processes = append(processes, mt.toProcess())
+	processes := make([]*types.Process, len(query.Mythictree))
+	for i, mt := range query.Mythictree {
+		processes[i] = mt.toProcess()
 	}
 
 	return processes, nil
@@ -269,25 +241,19 @@ func (c *Client) GetProcessesByHost(ctx context.Context, hostID int) ([]*types.P
 		return nil, WrapError("GetProcessesByHost", ErrInvalidInput, "host ID is required")
 	}
 
-	// Look up host info first (hosts are derived from callbacks; scoped to op)
+	// Look up host info first (hosts are derived from callbacks)
 	host, err := c.GetHostByID(ctx, hostID)
 	if err != nil {
 		return nil, WrapError("GetProcessesByHost", err, "failed to resolve host")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetProcessesByHost", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	// Query mythictree processes matching this hostname
 	var query struct {
-		Mythictree []mythictreeProcess `graphql:"mythictree(where: {tree_type: {_eq: \"process\"}, operation_id: {_eq: $operation_id}, host: {_ilike: $hostname}, deleted: {_eq: false}}, order_by: {name: asc})"`
+		Mythictree []mythictreeProcess `graphql:"mythictree(where: {tree_type: {_eq: \"process\"}, host: {_ilike: $hostname}, deleted: {_eq: false}}, order_by: {name: asc})"`
 	}
 
 	variables := map[string]interface{}{
-		"hostname":     host.Hostname,
-		"operation_id": operationID,
+		"hostname": host.Hostname,
 	}
 
 	err = c.executeQuery(ctx, &query, variables)
@@ -295,12 +261,9 @@ func (c *Client) GetProcessesByHost(ctx context.Context, hostID int) ([]*types.P
 		return nil, WrapError("GetProcessesByHost", err, "failed to query processes")
 	}
 
-	processes := make([]*types.Process, 0, len(query.Mythictree))
-	for _, mt := range query.Mythictree {
-		if !sameOperationRow(mt.OperationID, operationID) {
-			continue
-		}
-		processes = append(processes, mt.toProcess())
+	processes := make([]*types.Process, len(query.Mythictree))
+	for i, mt := range query.Mythictree {
+		processes[i] = mt.toProcess()
 	}
 
 	return processes, nil

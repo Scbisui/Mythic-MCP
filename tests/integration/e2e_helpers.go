@@ -155,9 +155,10 @@ func (t *testTransport) Close() error {
 //   - otherwise: username/password mode using MYTHIC_USERNAME (default
 //     mythic_admin) and MYTHIC_PASSWORD, authenticated via SDK Login.
 //
-// In both modes SetupE2ETest resolves the authenticated identity's current
-// operation via whoami for test scoping and never switches operations.
-// Operation isolation is delegated to Mythic permissions/token binding.
+// In both modes SetupE2ETest validates the authenticated identity and resolves
+// its current operation via whoami as the test fixture operation. Tests never
+// switch operations and ignore rows from other accessible operations; the MCP
+// server does not enforce or filter operations locally.
 func SetupE2ETest(t *testing.T) *MCPTestSetup {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -236,9 +237,9 @@ func SetupE2ETest(t *testing.T) *MCPTestSetup {
 		require.NoError(t, err, "Failed to authenticate with Mythic")
 	}
 
-	// Resolve the authenticated identity's current operation for test scoping.
-	// Tests never switch operations; operation isolation is enforced by Mythic
-	// permissions/token binding.
+	// Resolve the authenticated identity's current operation as the test
+	// fixture operation. Tests never switch operations; Mythic permissions and
+	// token binding govern operation access.
 	me, err := mythicClient.GetMe(ctx)
 	require.NoError(t, err, "Failed to query current Mythic user/operation")
 	require.NotNil(t, me.CurrentOperation,
@@ -340,49 +341,96 @@ func e2eUsername() string {
 	return getEnvOrDefault("MYTHIC_USERNAME", "mythic_admin")
 }
 
-// requireItemsScopedToOperation asserts that every returned map row exposes an
-// operation_id equal to the test's current operation ID. Call it for response
-// types that include operation_id so wrong-operation rows fail loudly instead
-// of being silently filtered out by the test.
-func requireItemsScopedToOperation(t *testing.T, tool string, items []interface{}, operationID int, context string) {
+// requireItemsWithOperationID verifies every returned map row exposes a
+// positive operation_id and records operation_id metadata. Unfiltered list
+// tools may return rows from multiple operations the session can access, so
+// this helper does not require every row to match the test operation.
+func requireItemsWithOperationID(t *testing.T, tool string, items []interface{}, operationID int, context string) {
 	t.Helper()
-	require.NotZero(t, operationID, "%s: current operation ID must be known for scoping assertion", tool)
-	checked := 0
+	mapRows := 0
+	matching := 0
 	for i, raw := range items {
 		m, ok := raw.(map[string]interface{})
 		if !ok {
 			continue
 		}
+		mapRows++
 		opVal, present := m["operation_id"]
-		if !present {
-			t.Fatalf("%s: %s row %d has no operation_id field; cannot verify operation scoping", tool, context, i)
+		require.Truef(t, present, "%s: %s row %d is missing operation_id", tool, context, i)
+		rowOperationID := mapInt(m, "operation_id")
+		require.NotZerof(t, rowOperationID, "%s: %s row %d has an invalid operation_id: %v", tool, context, i, opVal)
+		if rowOperationID == operationID {
+			matching++
 		}
-		require.Equal(t, operationID, mapInt(m, "operation_id"),
-			"%s: %s row %d operation_id=%v must equal current operation %d",
-			tool, context, i, opVal, operationID)
-		checked++
 	}
-	logEvidence(t, tool, "scoping_context", context, "scoping_checked_rows", checked, "scoping_operation_id", operationID)
+	logEvidence(t, tool, "operation_context", context,
+		"rows_checked", mapRows,
+		"matching_operation_rows", matching,
+		"session_operation_id", operationID)
 }
 
-// requireRowsScopedWhenOperationIDPresent asserts every returned row exposes a
-// valid operation_id equal to the current operation ID. All operation-owned
-// response types used from tools must now carry operation_id; a missing or
-// zero field is a failure, never a silent pass.
-func requireRowsScopedWhenOperationIDPresent(t *testing.T, tool string, items []interface{}, operationID int, context string) bool {
+// requireRowsWithOperationID is the list-response counterpart to
+// requireItemsWithOperationID.
+func requireRowsWithOperationID(t *testing.T, tool string, items []interface{}, operationID int, context string) bool {
 	t.Helper()
-	require.NotZero(t, operationID, "%s: current operation ID must be known for scoping assertion", tool)
-	requireItemsScopedToOperation(t, tool, items, operationID, context)
+	requireItemsWithOperationID(t, tool, items, operationID, context)
 	return true
 }
 
-// requireCallbackInOperation asserts a selected callback belongs to the current
-// operation before using it to scope narrower queries.
+// requireItemsInOperation asserts every returned map row exposes the expected
+// operation_id. Use for operation-scoped calls (explicit operation_id, or
+// lookups scoped by a callback/task/host belonging to the test operation).
+func requireItemsInOperation(t *testing.T, tool string, items []interface{}, operationID int, context string) {
+	t.Helper()
+	require.NotZero(t, operationID, "%s: test operation ID must be known", tool)
+	mapRows := 0
+	for i, raw := range items {
+		m, ok := raw.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		mapRows++
+		opVal, present := m["operation_id"]
+		require.Truef(t, present, "%s: %s row %d is missing operation_id", tool, context, i)
+		require.Equalf(t, operationID, mapInt(m, "operation_id"),
+			"%s: %s row %d operation_id=%v must equal test operation %d", tool, context, i, opVal, operationID)
+	}
+	if len(items) > 0 {
+		require.NotZero(t, mapRows, "%s: %s returned no map rows", tool, context)
+	}
+	logEvidence(t, tool, "scoping_context", context,
+		"scoping_checked_rows", mapRows,
+		"scoping_operation_id", operationID)
+}
+
+// requireRowsInOperation is the list-response counterpart to
+// requireItemsInOperation.
+func requireRowsInOperation(t *testing.T, tool string, items []interface{}, operationID int, context string) bool {
+	t.Helper()
+	requireItemsInOperation(t, tool, items, operationID, context)
+	return true
+}
+
+// firstItemForOperation returns the first returned row whose operation_id
+// matches the test operation, or nil when no such row is present.
+func firstItemForOperation(items []interface{}, operationID int) map[string]interface{} {
+	for _, raw := range items {
+		m, ok := raw.(map[string]interface{})
+		if ok && mapInt(m, "operation_id") == operationID {
+			return m
+		}
+	}
+	return nil
+}
+
+// requireCallbackInOperation asserts a selected callback belongs to the test
+// operation before using it for narrower test actions. This keeps test actions
+// inside the configured test operation; it does not assert server behavior.
 func requireCallbackInOperation(t *testing.T, cb *types.Callback, operationID int) {
 	t.Helper()
 	require.NotNil(t, cb)
 	require.Equal(t, operationID, cb.OperationID,
-		"callback %d must belong to current operation %d", cb.DisplayID, operationID)
+		"callback %d must belong to test operation %d", cb.DisplayID, operationID)
 }
 
 var keylogLimitationReasons = []string{
@@ -510,8 +558,8 @@ func classifyMCPError(err error) string {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(msg, "permission denied") ||
-		strings.Contains(msg, "does not match the current operation"):
+	case strings.Contains(msg, "permission denied") || strings.Contains(msg, "missing_scope") ||
+		strings.Contains(msg, "insufficient_scope") || strings.Contains(msg, "does not have the required scope"):
 		return "permission_denied"
 	case strings.Contains(msg, "api token authentication is configured"):
 		return "auth_mode"
@@ -697,7 +745,8 @@ func decodeBase64Len(s string) int {
 }
 
 // verifiedOperation returns the authenticated user's current operation as
-// resolved from whoami; SetupE2ETest also resolves it for test scoping.
+// resolved from whoami; SetupE2ETest also resolves it as the test fixture
+// operation. This is test-side selection metadata, not server enforcement.
 func verifiedOperation(t *testing.T, setup *MCPTestSetup) (int, string) {
 	t.Helper()
 	me, err := setup.MythicClient.GetMe(setup.Ctx)
@@ -737,21 +786,18 @@ func callbackHasSeedMarker(cb *types.Callback) bool {
 	return false
 }
 
-// sortCallbacksForTest asserts every raw SDK callback belongs to the verified
-// operation (so SDK leakage is never hidden by client-side filtering) and
+// sortCallbacksForTest filters raw SDK callbacks to the test operation and
 // orders them deterministically: seeded callbacks first, then active, then
-// newest display ID first.
+// newest display ID first. Rows from other operations that Mythic may return
+// are ignored so tests never act outside the configured test operation.
 func sortCallbacksForTest(t *testing.T, callbacks []*types.Callback, operationID int) []*types.Callback {
 	t.Helper()
-	require.NotZero(t, operationID, "current operation ID must be known before selecting callbacks")
+	require.NotZero(t, operationID, "test operation ID must be known before selecting callbacks")
 	filtered := make([]*types.Callback, 0, len(callbacks))
 	for _, cb := range callbacks {
-		if cb == nil {
+		if cb == nil || cb.OperationID != operationID {
 			continue
 		}
-		require.Equal(t, operationID, cb.OperationID,
-			"raw SDK callback %d must belong to current operation %d; SDK leaked a cross-operation row",
-			cb.DisplayID, operationID)
 		filtered = append(filtered, cb)
 	}
 	sort.SliceStable(filtered, func(i, j int) bool {
@@ -798,23 +844,21 @@ func requireActiveCallbacksOrReturn(t *testing.T, setup *MCPTestSetup, min int) 
 }
 
 // requireSeededPayloadOrReturn selects a reusable successful payload in the
-// current operation, preferring the seed payload marker. It fails if the raw
-// SDK result contains any row outside the verified operation.
+// test operation, preferring the seed payload marker. Rows from other
+// operations that Mythic may return are ignored so tests never act outside
+// the configured test operation.
 func requireSeededPayloadOrReturn(t *testing.T, setup *MCPTestSetup) (*types.Payload, bool) {
 	t.Helper()
 	opID, _ := verifiedOperation(t, setup)
-	require.NotZero(t, opID, "current operation ID must be known before selecting payloads")
+	require.NotZero(t, opID, "test operation ID must be known before selecting payloads")
 	payloads, err := setup.MythicClient.GetPayloads(setup.Ctx)
 	require.NoError(t, err)
 
 	candidates := make([]*types.Payload, 0, len(payloads))
 	for _, p := range payloads {
-		if p == nil {
+		if p == nil || p.OperationID != opID {
 			continue
 		}
-		require.Equal(t, opID, p.OperationID,
-			"raw SDK payload %d must belong to current operation %d; SDK leaked a cross-operation row",
-			p.ID, opID)
 		if p.Deleted {
 			continue
 		}

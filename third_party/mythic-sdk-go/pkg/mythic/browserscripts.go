@@ -86,9 +86,6 @@ func (c *Client) GetBrowserScriptsByOperation(ctx context.Context, operationID i
 
 	scripts := make([]*types.BrowserScriptOperation, 0, len(query.BrowserScriptOperations))
 	for _, s := range query.BrowserScriptOperations {
-		if !sameOperationRow(s.OperationID, operationID) {
-			continue
-		}
 		scripts = append(scripts, &types.BrowserScriptOperation{
 			ID:              s.ID,
 			BrowserScriptID: s.BrowserScriptID,

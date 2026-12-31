@@ -35,8 +35,8 @@ Tool failures are returned as MCP error results (`isError: true`) with an explan
 | Not authenticated | `not authenticated — check credentials and ensure the Mythic server is running` | Missing/cleared session, logged out, or token mode invalid; verify auth, do not silently retry |
 | Authentication failed | `authentication failed — invalid credentials, expired/legacy v3 API token, or server unreachable` | Bad credentials/token, legacy v3 token, or connectivity/TLS issue |
 | Missing scope | `... missing_scope ... — the API token is missing a required Mythic 4 scope; recreate it with the needed scopes` | Token lacks scope; operator must issue a new token with needed scope and restart server |
-| Permission denied / operation | `permission denied: operation_id N does not match ...`, `permission denied: callback 7 belongs to operation ...`, `permission denied: ...` | Fail-closed operation/ownership/role protection (Mythic platform and SDK operation boundary); stop and report, never probe or bypass |
-| Not found | `GetCallbackByID: callback with display_id 7 not found: not found` | Wrong ID type, stale item, or item outside the current Mythic operation |
+| Permission denied / operation | `permission denied: ...`, `missing_scope`, or Mythic operation/ownership error | Authorization enforced by Mythic platform permissions/scopes; stop and report, never probe or bypass |
+| Not found | `GetCallbackByID: callback with display_id 7 not found: not found` | Wrong ID type, stale item, or item not accessible to the session |
 | Invalid input | `IssueTask: command is required: invalid input` | Missing/malformed arguments; fix and retry only if safe |
 | Timeout | `WaitForTaskComplete: task 5 did not complete within 60 seconds: request timeout` | Task still running or unreachable; poll task state, don't assume failure |
 | Task failed | `WaitForTaskComplete: task 5 failed: <stderr>: task failed` | Task reached error status; inspect task/output |
@@ -45,12 +45,12 @@ Tool failures are returned as MCP error results (`isError: true`) with an explan
 ## IDs
 
 - **Callback and task IDs are display IDs.** Tool arguments named `callback_id` and `task_id` use the `display_id` shown in the Mythic UI, not the internal database `id`. Lists and detail responses often expose both `id` and `display_id`; pass the `display_id`.
-- **Tags:** `mythic_create_tag` and `mythic_get_tags` use `source_type` plus `source_id`. For `source_type: "task"` and `"callback"`, `source_id` is the operation-scoped display ID. For other source types (`filemeta`, `payload`, `artifact`, `process`, `keylog`), use the ID returned by that category's tool (or the value shown in its object).
+- **Tags:** `mythic_create_tag` and `mythic_get_tags` use `source_type` plus `source_id`. For `source_type: "task"` and `"callback"`, `source_id` is the display ID. For other source types (`filemeta`, `payload`, `artifact`, `process`, `keylog`), use the ID returned by that category's tool (or the value shown in its object).
 - **Artifacts, credentials, tags, tag types, responses, edges, screenshots, hosts, processes, ATT&CK records:** use numeric IDs returned by the relevant list/detail tool (`artifact_id`, `credential_id`, `tag_id`, `tag_type_id`, `response_id`, `edge_id`, `screenshot_id`, `host_id`, `attack_id`, `command_id`, etc.). Do not guess or reuse IDs from another operation.
-- **Hosts:** hosts are derived from callbacks and may use **operation-scoped synthetic IDs**. Use `host_id` returned by `mythic_get_hosts` with `mythic_get_host_by_id` and `mythic_get_processes_by_host`. Hostname-based tools (`mythic_get_host_by_hostname`, `mythic_get_callbacks_for_host`, `mythic_get_host_artifacts`) take a hostname string.
+- **Hosts:** hosts are derived from callbacks and may use **operation-specific synthetic IDs**. Use `host_id` returned by `mythic_get_hosts` with `mythic_get_host_by_id` and `mythic_get_processes_by_host`. Hostname-based tools (`mythic_get_host_by_hostname`, `mythic_get_callbacks_for_host`, `mythic_get_host_artifacts`) take a hostname string.
 - **UUIDs:** payload, file, and screenshot binary tools use UUID strings (`payload_uuid`, `file_uuid`, `file_id`, `agent_file_id`). A notable exception is `mythic_get_payload_commands`, which takes the integer internal `payload_id` (the payload object's `id`), not its UUID.
-- **Special inputs:** `operation_id` is accepted only when it matches the authenticated session's current Mythic operation; omitting it selects the current operation. Never pass a different operation ID.
-- Cross-operation IDs fail with `permission denied` or `not found`; treat that as a scope signal and report it.
+- **Special inputs:** `operation_id` is optional and passed to Mythic, which enforces access; omitting it uses Mythic's current/default operation where the SDK requires one. Only pass operation IDs within the operator-approved scope.
+- IDs outside the session's Mythic permissions fail with `permission denied` or `not found`; treat that as a scope signal and report it.
 
 ## Tasks and responses
 
@@ -88,9 +88,9 @@ decoded = base64.b64decode(compact + "=" * (-len(compact) % 4)).decode("utf-8", 
 
 ### Search and batch limits
 
-- `mythic_search_tasks`: requires at least one of `command`, `status`, or `callback_id` (display ID). `command` is an exact match. Default `limit` is 50, capped at 200; results are ordered newest first. It is scoped to the current operation.
+- `mythic_search_tasks`: requires at least one of `command`, `status`, or `callback_id` (display ID). `command` is an exact match. Default `limit` is 50, capped at 200; results are ordered newest first. Mythic enforces which operations/rows are searchable.
 - `mythic_get_callback_tasks` / `mythic_get_tasks_by_status`: default limit 100.
-- `mythic_get_tasks_batch {"task_ids": [<display_id>, ...]}`: retrieves multiple tasks by display ID. Tasks that do not exist (or do not belong to the current operation) are omitted from `items`; the text summary may mention missing IDs. An empty `items` array means none were found—never assume all requested IDs succeeded.
+- `mythic_get_tasks_batch {"task_ids": [<display_id>, ...]}`: retrieves multiple tasks by display ID. Tasks that do not exist or are not accessible to the session are omitted from `items`; the text summary may mention missing IDs. An empty `items` array means none were found—never assume all requested IDs succeeded.
 - `mythic_get_callback_responses` / `mythic_get_latest_responses` / `mythic_search_responses`: default limit 100/50/50 respectively (search applies limit after retrieval).
 - `mythic_get_files` / `mythic_get_downloaded_files`: default limit 100.
 
@@ -128,7 +128,7 @@ Before tasking, inspect `mythic_get_loaded_commands {"callback_id": <display_id>
 2. Verify `count` and returned IDs match the request/filter; don't assume success from prose alone.
 3. Prefer fresh list/detail calls over stale cached IDs.
 4. Respect default limits and narrow filters; for large result sets, fetch a filtered subset or use summaries rather than dumping everything.
-5. When a result is empty, check for wrong filters, wrong ID type, wrong operation, or a limit of 0/default; do not widen scope across operations.
+5. When a result is empty, check for wrong filters, wrong ID type, wrong operation, or a limit of 0/default; do not widen beyond the operator-approved scope.
 6. Report `permission denied`, scope, and operation errors to the operator instead of retrying or probing.
 
 ## Manual JSON helper (`local-test/scripts/call_mcp_tool.py`)

@@ -8,29 +8,26 @@ import (
 )
 
 type disabledCommandEntry struct {
-	ID          int
-	Name        string
-	CommandID   int
-	OperationID int
+	ID        int
+	Name      string
+	CommandID int
 }
 
 // resolveDisabledCommandEntries looks up disabledcommandsprofile rows by their
 // database IDs. The v4 delete actions identify a block list by profile name and
 // entries by command_id rather than row ID, so the SDK resolves legacy IDs
 // before calling the actions.
-func (c *Client) resolveDisabledCommandEntries(ctx context.Context, ids []int, operationID int) ([]disabledCommandEntry, error) {
-	query := `query ResolveDisabledCommands($ids: [Int!]!, $operation_id: Int!) {
-		disabledcommandsprofile(where: {id: {_in: $ids}, operation_id: {_eq: $operation_id}}) {
+func (c *Client) resolveDisabledCommandEntries(ctx context.Context, ids []int) ([]disabledCommandEntry, error) {
+	query := `query ResolveDisabledCommands($ids: [Int!]!) {
+		disabledcommandsprofile(where: {id: {_in: $ids}}) {
 			id
 			name
 			command_id
-			operation_id
 		}
 	}`
 
 	result, err := c.ExecuteRawGraphQL(ctx, query, map[string]interface{}{
-		"ids":          ids,
-		"operation_id": operationID,
+		"ids": ids,
 	})
 	if err != nil {
 		return nil, err
@@ -40,15 +37,10 @@ func (c *Client) resolveDisabledCommandEntries(ctx context.Context, ids []int, o
 	entries := make([]disabledCommandEntry, 0, len(rows))
 	for _, item := range rows {
 		m := rawMap(item)
-		rowOp := rawInt(m, "operation_id")
-		if !sameOperationRow(rowOp, operationID) {
-			continue
-		}
 		entries = append(entries, disabledCommandEntry{
-			ID:          rawInt(m, "id"),
-			Name:        rawString(m, "name"),
-			CommandID:   rawInt(m, "command_id"),
-			OperationID: rowOp,
+			ID:        rawInt(m, "id"),
+			Name:      rawString(m, "name"),
+			CommandID: rawInt(m, "command_id"),
 		})
 	}
 	return entries, nil
@@ -69,11 +61,7 @@ func (c *Client) DeleteBlockList(ctx context.Context, blockListID int) (*types.D
 		return nil, WrapError("DeleteBlockList", ErrInvalidInput, "block list ID must be positive")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "DeleteBlockList", 0)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := c.resolveDisabledCommandEntries(ctx, []int{blockListID}, operationID)
+	entries, err := c.resolveDisabledCommandEntries(ctx, []int{blockListID})
 	if err != nil {
 		return nil, WrapError("DeleteBlockList", err, "failed to resolve block list")
 	}
@@ -139,11 +127,7 @@ func (c *Client) DeleteBlockListEntry(ctx context.Context, entryIDs []int) (*typ
 		}
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "DeleteBlockListEntry", 0)
-	if err != nil {
-		return nil, err
-	}
-	entries, err := c.resolveDisabledCommandEntries(ctx, entryIDs, operationID)
+	entries, err := c.resolveDisabledCommandEntries(ctx, entryIDs)
 	if err != nil {
 		return nil, WrapError("DeleteBlockListEntry", err, "failed to resolve block list entries")
 	}

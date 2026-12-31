@@ -6,7 +6,7 @@ The Mythic MCP Server exposes **118 tools** across **17 categories**. Each categ
 
 ## Scope and availability
 
-- Operation access is scoped to the authenticated session's current Mythic operation; isolation is enforced by Mythic platform permissions, scopes, and API token binding. There are no cross-operation, cross-operator, or global C2 listener tools.
+- Operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding; API tokens are bound to one operation and password/JWT users may access multiple assigned operations. There are no operation/operator administration or global C2 listener tools.
 - Authentication and current-user tools, including `mythic_get_current_user`, are covered in [tools/authentication.md](tools/authentication.md).
 - Read [SKILL.md](../SKILL.md) before operating on a live Mythic server.
 

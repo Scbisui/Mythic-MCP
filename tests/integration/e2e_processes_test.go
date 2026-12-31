@@ -76,10 +76,11 @@ func countTreeNodes(items []interface{}) int {
 	return total
 }
 
-// requireProcessTreeScopedToOperation asserts every Process node in a process
-// tree response belongs to operationID and returns the number of nodes checked.
-func requireProcessTreeScopedToOperation(t *testing.T, tool string, items []interface{}, operationID int) int {
+// requireProcessTreeInOperation asserts every Process node in a process tree
+// belongs to operationID and returns the number of nodes checked.
+func requireProcessTreeInOperation(t *testing.T, tool string, items []interface{}, operationID int) int {
 	t.Helper()
+	require.NotZero(t, operationID, "%s: test operation ID must be known", tool)
 	count := 0
 	var walk func([]interface{})
 	walk = func(nodes []interface{}) {
@@ -92,8 +93,10 @@ func requireProcessTreeScopedToOperation(t *testing.T, tool string, items []inte
 			if proc == nil {
 				proc = m
 			}
-			require.Equal(t, operationID, mapInt(proc, "operation_id"),
-				"%s process tree node %d must belong to current operation %d", tool, count, operationID)
+			opVal, present := proc["operation_id"]
+			require.Truef(t, present, "%s process tree node %d is missing operation_id", tool, count)
+			require.Equalf(t, operationID, mapInt(proc, "operation_id"),
+				"%s process tree node %d operation_id=%v must equal test operation %d", tool, count, opVal, operationID)
 			count++
 			walk(children)
 		}
@@ -112,13 +115,12 @@ func TestE2E_Processes_GetProcesses(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_processes")
 	require.NotEmpty(t, content, "expected process records from Mythic")
-	requireItemsScopedToOperation(t, "mythic_get_processes", content, operationID, "processes_list")
-	first := itemMap(content, 0)
-	require.NotNil(t, first)
+	requireItemsWithOperationID(t, "mythic_get_processes", content, operationID, "processes_list")
+	first := firstItemForOperation(content, operationID)
+	require.NotNil(t, first, "expected a process record in test operation %d", operationID)
 	require.NotEmpty(t, mapString(first, "name"))
 	assert.NotZero(t, mapInt(first, "process_id"))
-	assert.Equal(t, operationID, mapInt(first, "operation_id"))
-	logEvidence(t, "mythic_get_processes", append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "count", len(content)}, processEvidenceFields(first)...)...)
+	logEvidence(t, "mythic_get_processes", append([]any{"operation_id", operationID, "session_operation_id", operationID, "count", len(content)}, processEvidenceFields(first)...)...)
 }
 
 // TestE2E_Processes_GetProcessesByCallback tests listing processes by callback
@@ -134,14 +136,14 @@ func TestE2E_Processes_GetProcessesByCallback(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_processes_by_callback")
 	require.NotEmpty(t, content, "callback %d should have processes", cb.DisplayID)
-	requireItemsScopedToOperation(t, "mythic_get_processes_by_callback", content, operationID, "processes_by_callback")
+	requireItemsInOperation(t, "mythic_get_processes_by_callback", content, operationID, "processes_by_callback")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.NotEmpty(t, mapString(first, "name"))
 	assert.NotZero(t, mapInt(first, "process_id"))
 	assert.Equal(t, operationID, mapInt(first, "operation_id"))
 	logEvidence(t, "mythic_get_processes_by_callback",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID, "count", len(content), "sdk_count", sdkCount}, processEvidenceFields(first)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID, "count", len(content), "sdk_count", sdkCount}, processEvidenceFields(first)...)...)
 }
 
 // TestE2E_Processes_GetProcessTree tests getting process tree
@@ -157,7 +159,7 @@ func TestE2E_Processes_GetProcessTree(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_process_tree")
 	require.NotEmpty(t, content, "callback %d should have process tree roots", cb.DisplayID)
-	requireProcessTreeScopedToOperation(t, "mythic_get_process_tree", content, operationID)
+	requireProcessTreeInOperation(t, "mythic_get_process_tree", content, operationID)
 
 	firstRoot := itemMap(content, 0)
 	require.NotNil(t, firstRoot)
@@ -168,7 +170,7 @@ func TestE2E_Processes_GetProcessTree(t *testing.T) {
 	totalNodes := countTreeNodes(content)
 	logEvidence(t, "mythic_get_process_tree",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"callback", cb.DisplayID,
 		"root_trees", len(content),
 		"total_nodes", totalNodes,
@@ -211,12 +213,12 @@ func TestE2E_Processes_GetProcessesByHost(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_processes_by_host")
 	require.NotEmpty(t, content, "host %d (%s) should have processes from callback %d", hostID, hostName, cb.DisplayID)
-	requireItemsScopedToOperation(t, "mythic_get_processes_by_host", content, operationID, "processes_by_host")
+	requireItemsInOperation(t, "mythic_get_processes_by_host", content, operationID, "processes_by_host")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.Equal(t, operationID, mapInt(first, "operation_id"))
 	logEvidence(t, "mythic_get_processes_by_host",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "host_id", hostID, "hostname", hostName, "callback", cb.DisplayID, "count", len(content)}, processEvidenceFields(first)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "host_id", hostID, "hostname", hostName, "callback", cb.DisplayID, "count", len(content)}, processEvidenceFields(first)...)...)
 }
 
 // TestE2E_Processes_ErrorHandling tests error scenarios
@@ -250,7 +252,7 @@ func TestE2E_Processes_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	allProcs := requireContentList(t, allResult, "mythic_get_processes")
 	require.NotEmpty(t, allProcs)
-	requireItemsScopedToOperation(t, "mythic_get_processes", allProcs, operationID, "processes_list")
+	requireItemsWithOperationID(t, "mythic_get_processes", allProcs, operationID, "processes_list")
 
 	cbResult, err := setup.CallMCPTool("mythic_get_processes_by_callback", map[string]interface{}{
 		"callback_id": cb.DisplayID,
@@ -258,7 +260,7 @@ func TestE2E_Processes_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	cbProcs := requireContentList(t, cbResult, "mythic_get_processes_by_callback")
 	require.NotEmpty(t, cbProcs)
-	requireItemsScopedToOperation(t, "mythic_get_processes_by_callback", cbProcs, operationID, "processes_by_callback")
+	requireItemsInOperation(t, "mythic_get_processes_by_callback", cbProcs, operationID, "processes_by_callback")
 
 	treeResult, err := setup.CallMCPTool("mythic_get_process_tree", map[string]interface{}{
 		"callback_id": cb.DisplayID,
@@ -266,12 +268,12 @@ func TestE2E_Processes_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	treeContent := requireContentList(t, treeResult, "mythic_get_process_tree")
 	require.NotEmpty(t, treeContent)
-	requireProcessTreeScopedToOperation(t, "mythic_get_process_tree", treeContent, operationID)
+	requireProcessTreeInOperation(t, "mythic_get_process_tree", treeContent, operationID)
 
 	first := itemMap(cbProcs, 0)
 	logEvidence(t, "processes_full_workflow",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"all_processes", len(allProcs),
 		"callback", cb.DisplayID,
 		"callback_processes", len(cbProcs),
@@ -295,7 +297,7 @@ func TestE2E_Processes_ProcessDetails(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_processes_by_callback")
 	require.NotEmpty(t, content)
-	requireItemsScopedToOperation(t, "mythic_get_processes_by_callback", content, operationID, "processes_by_callback")
+	requireItemsInOperation(t, "mythic_get_processes_by_callback", content, operationID, "processes_by_callback")
 
 	limit := 3
 	if len(content) < limit {

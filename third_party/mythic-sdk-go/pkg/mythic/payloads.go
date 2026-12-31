@@ -11,14 +11,9 @@ import (
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
 
-// GetPayloads retrieves all payloads for the current/pinned operation.
+// GetPayloads retrieves all payloads.
 func (c *Client) GetPayloads(ctx context.Context) ([]*types.Payload, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
-		return nil, err
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetPayloads", 0)
-	if err != nil {
 		return nil, err
 	}
 
@@ -43,25 +38,18 @@ func (c *Client) GetPayloads(ctx context.Context) ([]*types.Payload, error) {
 				Name          string `graphql:"name"`
 				FileExtension string `graphql:"file_extension"`
 			} `graphql:"payloadtype"`
-		} `graphql:"payload(where: {operation_id: {_eq: $operation_id}}, order_by: {id: desc})"`
+		} `graphql:"payload(order_by: {id: desc})"`
 	}
 
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
-
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, nil)
 	if err != nil {
 		return nil, WrapError("GetPayloads", err, "failed to query payloads")
 	}
 
-	payloads := make([]*types.Payload, 0, len(query.Payload))
-	for _, p := range query.Payload {
-		if !sameOperationRow(p.OperationID, operationID) {
-			continue
-		}
+	payloads := make([]*types.Payload, len(query.Payload))
+	for i, p := range query.Payload {
 		creationTime, _ := parseTime(p.CreationTime) //nolint:errcheck // Timestamp parse errors not critical
-		payloads = append(payloads, &types.Payload{
+		payloads[i] = &types.Payload{
 			ID:              p.ID,
 			UUID:            p.UUID,
 			Description:     p.Description,
@@ -82,14 +70,13 @@ func (c *Client) GetPayloads(ctx context.Context) ([]*types.Payload, error) {
 				Name:          p.PayloadType.Name,
 				FileExtension: p.PayloadType.FileExtension,
 			},
-		})
+		}
 	}
 
 	return payloads, nil
 }
 
-// GetPayloadByUUID retrieves a specific payload by UUID within the current
-// operation.
+// GetPayloadByUUID retrieves a specific payload by UUID.
 func (c *Client) GetPayloadByUUID(ctx context.Context, uuid string) (*types.Payload, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -97,11 +84,6 @@ func (c *Client) GetPayloadByUUID(ctx context.Context, uuid string) (*types.Payl
 
 	if uuid == "" {
 		return nil, WrapError("GetPayloadByUUID", ErrInvalidInput, "UUID is required")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetPayloadByUUID", 0)
-	if err != nil {
-		return nil, err
 	}
 
 	var query struct {
@@ -129,15 +111,14 @@ func (c *Client) GetPayloadByUUID(ctx context.Context, uuid string) (*types.Payl
 				FileExtension string `graphql:"file_extension"`
 				Author        string `graphql:"author"`
 			} `graphql:"payloadtype"`
-		} `graphql:"payload(where: {uuid: {_eq: $uuid}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"payload(where: {uuid: {_eq: $uuid}})"`
 	}
 
 	variables := map[string]interface{}{
-		"uuid":         uuid,
-		"operation_id": operationID,
+		"uuid": uuid,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetPayloadByUUID", err, "failed to query payload")
 	}
@@ -147,9 +128,6 @@ func (c *Client) GetPayloadByUUID(ctx context.Context, uuid string) (*types.Payl
 	}
 
 	p := query.Payload[0]
-	if err := rejectCrossOperationRow("GetPayloadByUUID", p.OperationID, operationID, "payload"); err != nil {
-		return nil, err
-	}
 	creationTime, _ := parseTime(p.CreationTime) //nolint:errcheck // Timestamp parse errors not critical
 	return &types.Payload{
 		ID:              p.ID,
@@ -203,11 +181,6 @@ func (c *Client) CreatePayload(ctx context.Context, req *types.CreatePayloadRequ
 
 	if req == nil || req.PayloadType == "" {
 		return nil, WrapError("CreatePayload", ErrInvalidInput, "payload type is required")
-	}
-
-	// Payload creation is scoped to the client's pinned/current operation.
-	if _, err := c.resolveOperationFor(ctx, "CreatePayload", 0); err != nil {
-		return nil, err
 	}
 
 	// Determine selected_os with proper normalization
@@ -314,15 +287,6 @@ func (c *Client) UpdatePayload(ctx context.Context, req *types.UpdatePayloadRequ
 		return nil, WrapError("UpdatePayload", ErrInvalidInput, "no fields to update")
 	}
 
-	// Verify the payload belongs to the pinned/current operation before
-	// mutating it.
-	if _, err := c.resolveOperationFor(ctx, "UpdatePayload", 0); err != nil {
-		return nil, err
-	}
-	if _, err := c.GetPayloadByUUID(ctx, req.UUID); err != nil {
-		return nil, WrapError("UpdatePayload", err, "failed to verify payload operation")
-	}
-
 	query := `mutation UpdatePayload($payload_uuid: String!, $callback_alert: Boolean, $callback_allowed: Boolean, $description: String, $deleted: Boolean) {
 		updatePayload(payload_uuid: $payload_uuid, callback_alert: $callback_alert, callback_allowed: $callback_allowed, description: $description, deleted: $deleted) {
 			status
@@ -401,13 +365,6 @@ func (c *Client) RebuildPayload(ctx context.Context, uuid string) (*types.Payloa
 		return nil, WrapError("RebuildPayload", ErrInvalidInput, "UUID is required")
 	}
 
-	if _, err := c.resolveOperationFor(ctx, "RebuildPayload", 0); err != nil {
-		return nil, err
-	}
-	if _, err := c.GetPayloadByUUID(ctx, uuid); err != nil {
-		return nil, WrapError("RebuildPayload", err, "failed to verify payload operation")
-	}
-
 	var mutation struct {
 		RebuildPayload struct {
 			UUID   string `graphql:"uuid"`
@@ -441,13 +398,6 @@ func (c *Client) ExportPayloadConfig(ctx context.Context, uuid string) (string, 
 
 	if uuid == "" {
 		return "", WrapError("ExportPayloadConfig", ErrInvalidInput, "UUID is required")
-	}
-
-	if _, err := c.resolveOperationFor(ctx, "ExportPayloadConfig", 0); err != nil {
-		return "", err
-	}
-	if _, err := c.GetPayloadByUUID(ctx, uuid); err != nil {
-		return "", WrapError("ExportPayloadConfig", err, "failed to verify payload operation")
 	}
 
 	var query struct {
@@ -540,25 +490,19 @@ func (c *Client) GetPayloadCommands(ctx context.Context, payloadID int) ([]strin
 		return nil, WrapError("GetPayloadCommands", ErrInvalidInput, "payload ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetPayloadCommands", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		PayloadCommand []struct {
 			Command struct {
 				Cmd string `graphql:"cmd"`
 			} `graphql:"command"`
-		} `graphql:"payloadcommand(where: {payload_id: {_eq: $payload_id}, payload: {operation_id: {_eq: $operation_id}}})"`
+		} `graphql:"payloadcommand(where: {payload_id: {_eq: $payload_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"payload_id":   payloadID,
-		"operation_id": operationID,
+		"payload_id": payloadID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetPayloadCommands", err, "failed to query payload commands")
 	}
@@ -572,7 +516,6 @@ func (c *Client) GetPayloadCommands(ctx context.Context, payloadID int) ([]strin
 }
 
 // GetPayloadOnHost retrieves payloads deployed on hosts.
-// A nonzero operationID must match the client's pinned/current operation.
 func (c *Client) GetPayloadOnHost(ctx context.Context, operationID int) ([]*types.PayloadOnHost, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -608,13 +551,10 @@ func (c *Client) GetPayloadOnHost(ctx context.Context, operationID int) ([]*type
 		return nil, WrapError("GetPayloadOnHost", err, "failed to query payloads on hosts")
 	}
 
-	results := make([]*types.PayloadOnHost, 0, len(query.PayloadOnHost))
-	for _, poh := range query.PayloadOnHost {
-		if !sameOperationRow(poh.OperationID, operationID) {
-			continue
-		}
+	results := make([]*types.PayloadOnHost, len(query.PayloadOnHost))
+	for i, poh := range query.PayloadOnHost {
 		ts, _ := parseTimestamp(poh.Timestamp)
-		results = append(results, &types.PayloadOnHost{
+		results[i] = &types.PayloadOnHost{
 			ID:          poh.ID,
 			HostID:      0, // HostID field not available in Mythic v3.4.20 schema
 			PayloadID:   poh.PayloadID,
@@ -625,7 +565,7 @@ func (c *Client) GetPayloadOnHost(ctx context.Context, operationID int) ([]*type
 			Payload: &types.Payload{
 				UUID: poh.Payload.UUID,
 			},
-		})
+		}
 	}
 
 	return results, nil
@@ -684,43 +624,28 @@ func (c *Client) DownloadPayload(ctx context.Context, uuid string) ([]byte, erro
 		return nil, WrapError("DownloadPayload", ErrInvalidInput, "UUID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "DownloadPayload", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	// Mythic v4's /direct/download/:file_uuid route is keyed by the filemeta
 	// agent_file_id (which is what the web UI uses). Look it up via the
-	// payload.filemetum relationship, constrained to the pinned/current
-	// operation so another operation's payload/file can never be downloaded.
+	// payload.filemetum relationship.
 	var query struct {
 		Payload []struct {
-			OperationID int `graphql:"operation_id"`
-			Filemetum   *struct {
+			Filemetum *struct {
 				AgentFileID string `graphql:"agent_file_id"`
-				OperationID int    `graphql:"operation_id"`
 			} `graphql:"filemetum"`
-		} `graphql:"payload(where: {uuid: {_eq: $uuid}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"payload(where: {uuid: {_eq: $uuid}}, limit: 1)"`
 	}
 	variables := map[string]interface{}{
-		"uuid":         uuid,
-		"operation_id": operationID,
+		"uuid": uuid,
 	}
 	if err := c.executeQuery(ctx, &query, variables); err != nil {
-		return nil, WrapError("DownloadPayload", err, "failed to verify payload operation")
+		return nil, WrapError("DownloadPayload", err, "failed to look up payload")
 	}
 	if len(query.Payload) == 0 {
 		return nil, WrapError("DownloadPayload", ErrNotFound,
-			fmt.Sprintf("payload %s not found in the current operation %d", uuid, operationID))
+			fmt.Sprintf("payload %s not found", uuid))
 	}
 	p := query.Payload[0]
-	if err := rejectCrossOperationRow("DownloadPayload", p.OperationID, operationID, "payload"); err != nil {
-		return nil, err
-	}
 	if p.Filemetum != nil {
-		if err := rejectCrossOperationRow("DownloadPayload", p.Filemetum.OperationID, operationID, "payload file"); err != nil {
-			return nil, err
-		}
 		if p.Filemetum.AgentFileID != "" {
 			downloadID := p.Filemetum.AgentFileID
 			data, status, body, err := c.downloadDirect(ctx, downloadID)

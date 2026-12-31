@@ -99,7 +99,7 @@ type FileUploadResponse struct {
 	Status      string `json:"status"`
 }
 
-// GetFiles retrieves all files for the current operation.
+// GetFiles retrieves all files.
 func (c *Client) GetFiles(ctx context.Context, limit int) ([]*FileMeta, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -107,11 +107,6 @@ func (c *Client) GetFiles(ctx context.Context, limit int) ([]*FileMeta, error) {
 
 	if limit <= 0 {
 		limit = 100
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetFiles", 0)
-	if err != nil {
-		return nil, err
 	}
 
 	var query struct {
@@ -137,24 +132,20 @@ func (c *Client) GetFiles(ctx context.Context, limit int) ([]*FileMeta, error) {
 			Timestamp           string `graphql:"timestamp"`
 			Deleted             bool   `graphql:"deleted"`
 			TaskID              *int   `graphql:"task_id"`
-		} `graphql:"filemeta(where: {operation_id: {_eq: $operation_id}}, order_by: {id: desc}, limit: $limit)"`
+		} `graphql:"filemeta(order_by: {id: desc}, limit: $limit)"`
 	}
 
 	variables := map[string]interface{}{
-		"operation_id": operationID,
-		"limit":        limit,
+		"limit": limit,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetFiles", err, "failed to query files")
 	}
 
 	files := make([]*FileMeta, 0, len(query.FileMeta))
 	for _, f := range query.FileMeta {
-		if !sameOperationRow(f.OperationID, operationID) {
-			continue
-		}
 		// Parse timestamp
 		var timestamp time.Time
 		if f.Timestamp != "" {
@@ -192,15 +183,9 @@ func (c *Client) GetFiles(ctx context.Context, limit int) ([]*FileMeta, error) {
 	return files, nil
 }
 
-// GetFileByID retrieves a specific file by its agent file ID within the
-// current operation.
+// GetFileByID retrieves a specific file by its agent file ID.
 func (c *Client) GetFileByID(ctx context.Context, agentFileID string) (*FileMeta, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
-		return nil, err
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetFileByID", 0)
-	if err != nil {
 		return nil, err
 	}
 
@@ -227,15 +212,14 @@ func (c *Client) GetFileByID(ctx context.Context, agentFileID string) (*FileMeta
 			Timestamp           string `graphql:"timestamp"`
 			Deleted             bool   `graphql:"deleted"`
 			TaskID              *int   `graphql:"task_id"`
-		} `graphql:"filemeta(where: {agent_file_id: {_eq: $agent_file_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"filemeta(where: {agent_file_id: {_eq: $agent_file_id}}, limit: 1)"`
 	}
 
 	variables := map[string]interface{}{
 		"agent_file_id": agentFileID,
-		"operation_id":  operationID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetFileByID", err, "failed to query file")
 	}
@@ -245,9 +229,6 @@ func (c *Client) GetFileByID(ctx context.Context, agentFileID string) (*FileMeta
 	}
 
 	f := query.FileMeta[0]
-	if err := rejectCrossOperationRow("GetFileByID", f.OperationID, operationID, "file"); err != nil {
-		return nil, err
-	}
 
 	// Parse timestamp
 	var timestamp time.Time
@@ -293,11 +274,6 @@ func (c *Client) GetDownloadedFiles(ctx context.Context, limit int) ([]*FileMeta
 		limit = 100
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetDownloadedFiles", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		FileMeta []struct {
 			ID                  int    `graphql:"id"`
@@ -321,24 +297,20 @@ func (c *Client) GetDownloadedFiles(ctx context.Context, limit int) ([]*FileMeta
 			Timestamp           string `graphql:"timestamp"`
 			Deleted             bool   `graphql:"deleted"`
 			TaskID              *int   `graphql:"task_id"`
-		} `graphql:"filemeta(where: {is_download_from_agent: {_eq: true}, deleted: {_eq: false}, operation_id: {_eq: $operation_id}}, order_by: {id: desc}, limit: $limit)"`
+		} `graphql:"filemeta(where: {is_download_from_agent: {_eq: true}, deleted: {_eq: false}}, order_by: {id: desc}, limit: $limit)"`
 	}
 
 	variables := map[string]interface{}{
-		"operation_id": operationID,
-		"limit":        limit,
+		"limit": limit,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetDownloadedFiles", err, "failed to query downloaded files")
 	}
 
 	files := make([]*FileMeta, 0, len(query.FileMeta))
 	for _, f := range query.FileMeta {
-		if !sameOperationRow(f.OperationID, operationID) {
-			continue
-		}
 		// Parse timestamp
 		var timestamp time.Time
 		if f.Timestamp != "" {
@@ -389,12 +361,6 @@ func (c *Client) UploadFile(ctx context.Context, filename string, fileData []byt
 
 	if len(fileData) == 0 {
 		return "", WrapError("UploadFile", ErrInvalidInput, "file data is required")
-	}
-
-	// Uploads are scoped to the pinned/current operation by the server auth
-	// context; require a resolved operation so unscoped uploads are rejected.
-	if _, err := c.resolveOperationFor(ctx, "UploadFile", 0); err != nil {
-		return "", err
 	}
 
 	// Construct upload endpoint URL
@@ -469,8 +435,7 @@ func (c *Client) UploadFile(ctx context.Context, filename string, fileData []byt
 	return uploadResp.AgentFileID, nil
 }
 
-// DownloadFile downloads a file's content from Mythic after verifying the file
-// belongs to the client's pinned/current operation.
+// DownloadFile downloads a file's content from Mythic.
 func (c *Client) DownloadFile(ctx context.Context, agentFileID string) ([]byte, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -478,12 +443,6 @@ func (c *Client) DownloadFile(ctx context.Context, agentFileID string) ([]byte, 
 
 	if agentFileID == "" {
 		return nil, WrapError("DownloadFile", ErrInvalidInput, "agent_file_id is required")
-	}
-
-	// Ownership check: only files in the pinned/current operation may be
-	// downloaded, even though /direct/download is keyed by the opaque file ID.
-	if _, err := c.GetFileByID(ctx, agentFileID); err != nil {
-		return nil, WrapError("DownloadFile", err, "failed to verify file operation")
 	}
 
 	downloadURL := c.directDownloadURL(agentFileID)
@@ -557,27 +516,17 @@ func (c *Client) DeleteFile(ctx context.Context, agentFileID string) error {
 		return WrapError("DeleteFile", ErrInvalidInput, "agent_file_id is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "DeleteFile", 0)
-	if err != nil {
-		return err
-	}
-	// Ownership check before mutating.
-	if _, err := c.GetFileByID(ctx, agentFileID); err != nil {
-		return WrapError("DeleteFile", err, "failed to verify file operation")
-	}
-
 	var mutation struct {
 		UpdateFileMeta struct {
 			Affected int `graphql:"affected_rows"`
-		} `graphql:"update_filemeta(where: {agent_file_id: {_eq: $agent_file_id}, operation_id: {_eq: $operation_id}}, _set: {deleted: true})"`
+		} `graphql:"update_filemeta(where: {agent_file_id: {_eq: $agent_file_id}}, _set: {deleted: true})"`
 	}
 
 	variables := map[string]interface{}{
 		"agent_file_id": agentFileID,
-		"operation_id":  operationID,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("DeleteFile", err, "failed to delete file")
 	}
@@ -629,38 +578,6 @@ func (c *Client) BulkDownloadFiles(ctx context.Context, agentFileIDs []string) (
 		return "", WrapError("BulkDownloadFiles", ErrInvalidInput, "at least one file ID required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "BulkDownloadFiles", 0)
-	if err != nil {
-		return "", err
-	}
-	// Verify every requested file belongs to the pinned/current operation.
-	var fileCheck struct {
-		FileMeta []struct {
-			AgentFileID string `graphql:"agent_file_id"`
-			OperationID int    `graphql:"operation_id"`
-		} `graphql:"filemeta(where: {agent_file_id: {_in: $agent_file_ids}, operation_id: {_eq: $operation_id}})"`
-	}
-	if err := c.executeQuery(ctx, &fileCheck, map[string]interface{}{
-		"agent_file_ids": agentFileIDs,
-		"operation_id":   operationID,
-	}); err != nil {
-		return "", WrapError("BulkDownloadFiles", err, "failed to verify file operations")
-	}
-	found := make(map[string]bool, len(fileCheck.FileMeta))
-	for _, f := range fileCheck.FileMeta {
-		if !sameOperationRow(f.OperationID, operationID) {
-			return "", WrapError("BulkDownloadFiles", ErrPermissionDenied,
-				fmt.Sprintf("file %s belongs to operation %d, not the current operation %d", f.AgentFileID, f.OperationID, operationID))
-		}
-		found[f.AgentFileID] = true
-	}
-	for _, id := range agentFileIDs {
-		if !found[id] {
-			return "", WrapError("BulkDownloadFiles", ErrNotFound,
-				fmt.Sprintf("file %s not found in the current operation %d", id, operationID))
-		}
-	}
-
 	var mutation struct {
 		DownloadBulk struct {
 			Status string `graphql:"status"`
@@ -673,7 +590,7 @@ func (c *Client) BulkDownloadFiles(ctx context.Context, agentFileIDs []string) (
 		"files": agentFileIDs,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return "", WrapError("BulkDownloadFiles", err, "failed to create bulk download")
 	}
@@ -697,11 +614,6 @@ func (c *Client) PreviewFile(ctx context.Context, agentFileID string) (*FilePrev
 
 	if agentFileID == "" {
 		return nil, WrapError("PreviewFile", ErrInvalidInput, "agent_file_id is required")
-	}
-
-	// Ownership check: preview only files in the pinned/current operation.
-	if _, err := c.GetFileByID(ctx, agentFileID); err != nil {
-		return nil, WrapError("PreviewFile", err, "failed to verify file operation")
 	}
 
 	var mutation struct {

@@ -85,9 +85,6 @@ func (c *Client) GetAlerts(ctx context.Context, operationID int, filter *types.A
 	// Convert and apply client-side filters
 	alerts := make([]*types.Alert, 0, len(query.OperationalAlert))
 	for _, alertData := range query.OperationalAlert {
-		if !sameOperationRow(alertData.OperationID, operationID) {
-			continue
-		}
 		// Apply filters
 		if filter.AlertType != nil && alertData.Alert != *filter.AlertType {
 			continue
@@ -149,11 +146,6 @@ func (c *Client) GetAlertByID(ctx context.Context, alertID int) (*types.Alert, e
 		return nil, WrapError("GetAlertByID", ErrInvalidInput, "alert ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetAlertByID", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		OperationalAlert []struct {
 			ID          int       `graphql:"id"`
@@ -165,15 +157,14 @@ func (c *Client) GetAlertByID(ctx context.Context, alertID int) (*types.Alert, e
 			OperationID int       `graphql:"operation_id"`
 			CallbackID  *int      `graphql:"callback_id"`
 			Timestamp   time.Time `graphql:"timestamp"`
-		} `graphql:"operationalert(where: {id: {_eq: $alert_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"operationalert(where: {id: {_eq: $alert_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"alert_id":     alertID,
-		"operation_id": operationID,
+		"alert_id": alertID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetAlertByID", err, "failed to query alert")
 	}
@@ -183,9 +174,6 @@ func (c *Client) GetAlertByID(ctx context.Context, alertID int) (*types.Alert, e
 	}
 
 	alertData := query.OperationalAlert[0]
-	if err := rejectCrossOperationRow("GetAlertByID", alertData.OperationID, operationID, "alert"); err != nil {
-		return nil, err
-	}
 	return &types.Alert{
 		ID:          alertData.ID,
 		Message:     alertData.Message,
@@ -267,27 +255,18 @@ func (c *Client) ResolveAlert(ctx context.Context, req *types.ResolveAlertReques
 		return WrapError("ResolveAlert", ErrInvalidInput, err.Error())
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "ResolveAlert", 0)
-	if err != nil {
-		return err
-	}
-	if _, err := c.GetAlertByID(ctx, req.AlertID); err != nil {
-		return WrapError("ResolveAlert", err, "failed to verify alert operation")
-	}
-
 	// Update alert to mark as resolved
 	var mutation struct {
 		UpdateOperationalert struct {
 			AffectedRows int `graphql:"affected_rows"`
-		} `graphql:"update_operationalert(where: {id: {_eq: $alert_id}, operation_id: {_eq: $operation_id}}, _set: {resolved: true})"`
+		} `graphql:"update_operationalert(where: {id: {_eq: $alert_id}}, _set: {resolved: true})"`
 	}
 
 	variables := map[string]interface{}{
-		"alert_id":     req.AlertID,
-		"operation_id": operationID,
+		"alert_id": req.AlertID,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("ResolveAlert", err, "failed to resolve alert")
 	}
@@ -372,11 +351,6 @@ func (c *Client) CreateCustomAlert(ctx context.Context, req *types.CreateAlertRe
 	if err != nil {
 		return nil, WrapError("CreateCustomAlert", err, "failed to create alert")
 	}
-	if !sameOperationRow(mutation.InsertOperationalertOne.OperationID, operationID) {
-		return nil, WrapError("CreateCustomAlert", ErrPermissionDenied,
-			fmt.Sprintf("created alert belongs to operation %d, not the current operation %d", mutation.InsertOperationalertOne.OperationID, operationID))
-	}
-
 	return &types.Alert{
 		ID:          mutation.InsertOperationalertOne.ID,
 		Message:     mutation.InsertOperationalertOne.Message,

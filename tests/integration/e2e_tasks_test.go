@@ -160,7 +160,7 @@ func TestE2E_Tasks_IssueTask(t *testing.T) {
 
 	logEvidence(t, "mythic_issue_task+mythic_wait_for_task",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"callback", cb.DisplayID,
 		"task_display_id", mapInt(waitMeta, "display_id"),
 		"task_internal_id", mapInt(waitMeta, "id"),
@@ -192,7 +192,7 @@ func TestE2E_Tasks_GetTask(t *testing.T) {
 	assert.Equal(t, task.CommandName, mapString(meta, "command_name"))
 	assert.Equal(t, task.Status, mapString(meta, "status"))
 	assert.Equal(t, operationID, mapInt(meta, "operation_id"))
-	logEvidence(t, "mythic_get_task", append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID}, taskEvidenceFields(meta)...)...)
+	logEvidence(t, "mythic_get_task", append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID}, taskEvidenceFields(meta)...)...)
 }
 
 // TestE2E_Tasks_GetCallbackTasks tests listing tasks for a callback
@@ -210,14 +210,14 @@ func TestE2E_Tasks_GetCallbackTasks(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_callback_tasks")
 	require.NotEmpty(t, content)
-	requireItemsScopedToOperation(t, "mythic_get_callback_tasks", content, operationID, "callback_tasks")
+	requireItemsInOperation(t, "mythic_get_callback_tasks", content, operationID, "callback_tasks")
 	require.True(t, listContainsIntField(content, "display_id", task.DisplayID))
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.NotZero(t, mapInt(first, "display_id"))
 	assert.Equal(t, operationID, mapInt(first, "operation_id"))
 	logEvidence(t, "mythic_get_callback_tasks",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID, "count", len(content), "expected_task", task.DisplayID}, taskEvidenceFields(first)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID, "count", len(content), "expected_task", task.DisplayID}, taskEvidenceFields(first)...)...)
 }
 
 // TestE2E_Tasks_GetTasksByStatus tests filtering tasks by status
@@ -235,7 +235,7 @@ func TestE2E_Tasks_GetTasksByStatus(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_tasks_by_status")
 	require.NotEmpty(t, content, "callback %d should have success tasks", cb.DisplayID)
-	requireItemsScopedToOperation(t, "mythic_get_tasks_by_status", content, operationID, "tasks_by_status")
+	requireItemsInOperation(t, "mythic_get_tasks_by_status", content, operationID, "tasks_by_status")
 	for _, raw := range content {
 		m, _ := raw.(map[string]interface{})
 		assert.Equal(t, "success", mapString(m, "status"))
@@ -244,7 +244,7 @@ func TestE2E_Tasks_GetTasksByStatus(t *testing.T) {
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	logEvidence(t, "mythic_get_tasks_by_status",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID, "filter_status", "success", "count", len(content)}, taskEvidenceFields(first)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID, "filter_status", "success", "count", len(content)}, taskEvidenceFields(first)...)...)
 }
 
 // TestE2E_Tasks_GetTaskOutput tests getting task output/responses
@@ -262,13 +262,13 @@ func TestE2E_Tasks_GetTaskOutput(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_task_output")
 	require.NotEmpty(t, content, "task %d should have output", task.DisplayID)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_task_output", content, operationID, "task_output")
+	requireRowsInOperation(t, "mythic_get_task_output", content, operationID, "task_output")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.NotZero(t, mapInt(first, "id"))
 	assert.Equal(t, task.ID, mapInt(first, "task_id"))
 	logEvidence(t, "mythic_get_task_output",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID, "task_display_id", task.DisplayID, "output_count", len(content)}, taskResponseEvidenceFields(first)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID, "task_display_id", task.DisplayID, "output_count", len(content)}, taskResponseEvidenceFields(first)...)...)
 }
 
 // TestE2E_Tasks_UpdateTask tests updating task properties and restores the
@@ -352,7 +352,7 @@ func TestE2E_Tasks_GetTaskArtifacts(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_task_artifacts")
 	require.True(t, listContainsIntField(content, "id", artifactID), "task artifacts should include %d", artifactID)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_task_artifacts", content, operationID, "task_artifacts")
+	requireRowsInOperation(t, "mythic_get_task_artifacts", content, operationID, "task_artifacts")
 
 	var listed map[string]interface{}
 	for _, raw := range content {
@@ -365,7 +365,7 @@ func TestE2E_Tasks_GetTaskArtifacts(t *testing.T) {
 	require.NotNil(t, listed)
 	assert.Equal(t, artifactText, mapString(listed, "artifact"))
 	logEvidence(t, "mythic_get_task_artifacts",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID, "task_display_id", task.DisplayID, "count", len(content), "created_found", true}, taskArtifactEvidenceFields(listed)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID, "task_display_id", task.DisplayID, "count", len(content), "created_found", true}, taskArtifactEvidenceFields(listed)...)...)
 }
 
 // TestE2E_Responses_GetTaskResponses tests getting responses for a task
@@ -383,14 +383,14 @@ func TestE2E_Responses_GetTaskResponses(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_task_responses")
 	require.NotEmpty(t, content, "task %d should have responses", task.DisplayID)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_task_responses", content, operationID, "task_responses")
+	requireRowsInOperation(t, "mythic_get_task_responses", content, operationID, "task_responses")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.NotZero(t, mapInt(first, "id"))
 	assert.NotEmpty(t, mapString(first, "response"))
 	assert.Equal(t, task.ID, mapInt(first, "task_id"))
 	logEvidence(t, "mythic_get_task_responses",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID, "task_display_id", task.DisplayID, "response_count", len(content)}, taskResponseEvidenceFields(first)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID, "task_display_id", task.DisplayID, "response_count", len(content)}, taskResponseEvidenceFields(first)...)...)
 }
 
 // TestE2E_Responses_GetCallbackResponses tests getting responses for a callback
@@ -409,12 +409,12 @@ func TestE2E_Responses_GetCallbackResponses(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_callback_responses")
 	require.NotEmpty(t, content, "callback %d should have responses", cb.DisplayID)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_callback_responses", content, operationID, "callback_responses")
+	requireRowsInOperation(t, "mythic_get_callback_responses", content, operationID, "callback_responses")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.NotEmpty(t, mapString(first, "response"))
 	logEvidence(t, "mythic_get_callback_responses",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID, "count", len(content), "task_display_id", task.DisplayID}, taskResponseEvidenceFields(first)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID, "count", len(content), "task_display_id", task.DisplayID}, taskResponseEvidenceFields(first)...)...)
 }
 
 // TestE2E_Responses_GetLatestResponses tests getting latest responses
@@ -435,12 +435,12 @@ func TestE2E_Responses_GetLatestResponses(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_latest_responses")
 	require.NotEmpty(t, content, "operation %d should have responses", operationID)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_latest_responses", content, operationID, "latest_responses")
+	requireRowsInOperation(t, "mythic_get_latest_responses", content, operationID, "latest_responses")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.NotEmpty(t, mapString(first, "response"))
 	logEvidence(t, "mythic_get_latest_responses",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "count", len(content), "ensured_task", task.DisplayID}, taskResponseEvidenceFields(first)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "count", len(content), "ensured_task", task.DisplayID}, taskResponseEvidenceFields(first)...)...)
 }
 
 // TestE2E_Responses_SearchResponses tests searching response text
@@ -477,13 +477,14 @@ func TestE2E_Responses_SearchResponses(t *testing.T) {
 	require.NotEmpty(t, searchTerm, "could not find an alphanumeric search term in recent responses")
 
 	result, err := setup.CallMCPTool("mythic_search_responses", map[string]interface{}{
-		"search_term": searchTerm,
-		"limit":       50,
+		"operation_id": operationID,
+		"search_term":  searchTerm,
+		"limit":        50,
 	})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_search_responses")
 	require.NotEmpty(t, content, "search for %q should match at least one response", searchTerm)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_search_responses", content, operationID, "search_responses")
+	requireRowsInOperation(t, "mythic_search_responses", content, operationID, "search_responses")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.True(t, strings.Contains(strings.ToLower(mapString(first, "response")), strings.ToLower(searchTerm)),
@@ -491,7 +492,7 @@ func TestE2E_Responses_SearchResponses(t *testing.T) {
 	logEvidence(t, "mythic_search_responses",
 		append([]any{
 			"operation_id", operationID,
-			"pinned_operation_id", operationID,
+			"session_operation_id", operationID,
 			"search_term", searchTerm,
 			"source_response_id", sourceResponseID,
 			"result_count", len(content),
@@ -543,7 +544,7 @@ func TestE2E_Tasks_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	tasksContent := requireContentList(t, tasksResult, "mythic_get_callback_tasks")
 	require.NotEmpty(t, tasksContent)
-	requireItemsScopedToOperation(t, "mythic_get_callback_tasks", tasksContent, operationID, "callback_tasks")
+	requireItemsInOperation(t, "mythic_get_callback_tasks", tasksContent, operationID, "callback_tasks")
 
 	taskResult, err := setup.CallMCPTool("mythic_get_task", map[string]interface{}{
 		"task_id": task.DisplayID,
@@ -560,7 +561,7 @@ func TestE2E_Tasks_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	output := requireContentList(t, outputResult, "mythic_get_task_output")
 	require.NotEmpty(t, output)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_task_output", output, operationID, "task_output")
+	requireRowsInOperation(t, "mythic_get_task_output", output, operationID, "task_output")
 
 	responsesResult, err := setup.CallMCPTool("mythic_get_task_responses", map[string]interface{}{
 		"task_id": task.DisplayID,
@@ -568,7 +569,7 @@ func TestE2E_Tasks_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	responses := requireContentList(t, responsesResult, "mythic_get_task_responses")
 	require.NotEmpty(t, responses)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_task_responses", responses, operationID, "task_responses")
+	requireRowsInOperation(t, "mythic_get_task_responses", responses, operationID, "task_responses")
 
 	artifactID, _ := createTaskLinkedArtifact(t, setup, task.DisplayID)
 	artifactsResult, err := setup.CallMCPTool("mythic_get_task_artifacts", map[string]interface{}{
@@ -577,7 +578,7 @@ func TestE2E_Tasks_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	artifacts := requireContentList(t, artifactsResult, "mythic_get_task_artifacts")
 	require.True(t, listContainsIntField(artifacts, "id", artifactID))
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_task_artifacts", artifacts, operationID, "task_artifacts")
+	requireRowsInOperation(t, "mythic_get_task_artifacts", artifacts, operationID, "task_artifacts")
 
 	cbResponsesResult, err := setup.CallMCPTool("mythic_get_callback_responses", map[string]interface{}{
 		"callback_id": cb.DisplayID,
@@ -586,11 +587,11 @@ func TestE2E_Tasks_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	cbResponses := requireContentList(t, cbResponsesResult, "mythic_get_callback_responses")
 	require.NotEmpty(t, cbResponses)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_callback_responses", cbResponses, operationID, "callback_responses")
+	requireRowsInOperation(t, "mythic_get_callback_responses", cbResponses, operationID, "callback_responses")
 
 	logEvidence(t, "tasks_full_workflow",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"callback", cb.DisplayID,
 		"callback_tasks", len(tasksContent),
 		"task_display_id", mapInt(taskMeta, "display_id"),
@@ -624,5 +625,5 @@ func TestE2E_Tasks_WaitForTask(t *testing.T) {
 	assert.True(t, mapBool(waitMeta, "completed"))
 	assert.Equal(t, operationID, mapInt(waitMeta, "operation_id"))
 	logEvidence(t, "mythic_wait_for_task",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "callback", cb.DisplayID, "timeout", 10, "wait_succeeded", true}, taskEvidenceFields(waitMeta)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "callback", cb.DisplayID, "timeout", 10, "wait_succeeded", true}, taskEvidenceFields(waitMeta)...)...)
 }

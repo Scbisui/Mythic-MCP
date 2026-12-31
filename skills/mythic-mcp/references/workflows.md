@@ -1,15 +1,15 @@
 # Workflows
 
-Practical, numbered playbooks for operating in the authenticated session's current Mythic v4 operation through the Mythic MCP Server. Example values are placeholders (`7`, `42`, `"your-operation"`, `"mtk_your-token"`, UUIDs like `"00000000-0000-0000-0000-000000000000"`).
+Practical, numbered playbooks for operating Mythic v4 through the Mythic MCP Server. Operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding. Example values are placeholders (`7`, `42`, `"your-operation"`, `"mtk_your-token"`, UUIDs like `"00000000-0000-0000-0000-000000000000"`).
 
 **Confirmation gates:** Read-only discovery does not require approval, but every impactful action below is marked **[CONFIRM]**. Before running it, state the exact operation, target IDs, action, and expected impact, and obtain explicit operator approval.
 
 ## 1. Session preflight, authentication, and operation verification
 
 1. Call `mythic_is_authenticated {}`.
-   - `authenticated` / `{"authenticated": true}` means the token or session is valid and the current operation is verifiable.
+   - `authenticated` / `{"authenticated": true}` means the token or session is valid.
    - `not authenticated` / `{"authenticated": false}` means invalid/expired/revoked credentials, no active password session, or whoami failure. Do not loop.
-2. Call `mythic_get_current_user {}` and confirm `current_operation` matches the operator-approved operation. This tool reports the current Mythic whoami operation.
+2. Call `mythic_get_current_user {}` and confirm the returned user and operation details are appropriate for the operator-approved work. This tool reports the authenticated user's Mythic whoami details.
 3. If unauthenticated:
    - **Token mode (`MYTHIC_API_TOKEN` set):** never call `mythic_login`. Ask the operator to verify/rotate the token and restart the server.
    - **Password mode:** call `mythic_login {"username": "your-user", "password": "your-password"}` with operator-provided credentials (never echo them), then repeat steps 1–2. Failed login clears credentials; another explicit login is required only after the operator fixes the cause.
@@ -89,11 +89,11 @@ Practical, numbered playbooks for operating in the authenticated session's curre
    ```
 
    `limit` defaults to 50 and caps at 200; `command` is exact-match.
-6. **Batch retrieval:** `mythic_get_tasks_batch {"task_ids": [42, 43, 44]}`. Missing or cross-operation tasks are omitted from `items`; the text summary may list missing IDs. Verify what actually came back.
+6. **Batch retrieval:** `mythic_get_tasks_batch {"task_ids": [42, 43, 44]}`. Missing or inaccessible tasks are omitted from `items`; the text summary may list missing IDs. Verify what actually came back.
 
 ## 4. Host, process, and network inventory
 
-1. **Hosts:** `mythic_get_hosts {}` (or `{"operation_id": <current_operation_id>}`; any other ID is rejected as an SDK operation boundary). Host objects may use operation-scoped synthetic IDs.
+1. **Hosts:** `mythic_get_hosts {}` (or `{"operation_id": <approved_operation_id>}`; the value is passed to Mythic, which enforces access). Host objects may use operation-specific synthetic IDs.
 2. **Host details:** `mythic_get_host_by_id {"host_id": <id returned by mythic_get_hosts>}` or `mythic_get_host_by_hostname {"hostname": "host7"}`.
 3. **Callbacks on a host:** `mythic_get_callbacks_for_host {"hostname": "host7"}`.
 4. **Network map:** `mythic_get_host_network_map {}`.
@@ -187,10 +187,10 @@ Practical, numbered playbooks for operating in the authenticated session's curre
 3. Read C2 profile and agent documentation **before** creating payloads; profiles may require configuration files or parameters not obvious from the API.
 4. If the documentation server is unreachable, the tool explains that and points to `MYTHIC_DOCS_URL` (default `http://mythic_documentation:8090`). Ask the operator to fix `MYTHIC_DOCS_URL` or the docs container; do not guess configuration.
 
-## 8. API token lifecycle (explicit request; own tokens, admin for cross-operator)
+## 8. API token lifecycle (explicit request; Mythic enforces permissions)
 
 1. Confirm the operator explicitly requested token creation/deletion and the required operation, scopes, owner, and purpose.
-2. Check identity/admin status: `mythic_get_current_user {}`. Non-admin users can create and delete **their own** tokens. Targeting another operator via `operator_id`, or deleting another operator's token, requires `admin: true`. Operation management is not available through this server.
+2. Check identity/admin status: `mythic_get_current_user {}`. Unauthenticated token creation/deletion permissions (own vs. other operators, operation access) are enforced by Mythic. Operation management is not available through this server.
 3. **[CONFIRM] Create:** `mythic_create_api_token`:
 
    ```json
@@ -200,13 +200,13 @@ Practical, numbered playbooks for operating in the authenticated session's curre
    }
    ```
 
-   - Omit `operation_id` (or pass only the current operation ID); any other operation is rejected.
-   - Omit `operator_id` to default to yourself; targeting another operator requires an admin user.
+   - `operation_id` is optional and passed to Mythic, which enforces access; omit it to use Mythic's current/default operation.
+   - `operator_id` is optional and passed to Mythic; omit it to default to yourself. Mythic enforces cross-operator permissions.
    - Omit `scopes` only with explicit approval: it defaults to `["*"]` (broad). Prefer least-privilege scopes; Mythic enforces the scope ceiling.
    - `token_type` is deprecated/ignored.
 4. **Capture the token value once:** it appears in the text and `structuredContent.token_value` at creation only. Hand it directly to the operator via an approved secure channel, never echo it in chat/logs, and record the returned `token_id` (there is no MCP tool to list API tokens).
 5. **Rotation:** create a replacement with the needed scopes, update the server's `MYTHIC_API_TOKEN` and restart the MCP server, confirm `mythic_is_authenticated` + `mythic_get_current_user`, then **[CONFIRM]** delete the old token if its `token_id` is known.
-6. **[CONFIRM] Delete:** `mythic_delete_api_token {"token_id": 123}`. The server verifies the token is visible in the current operation, belongs to the current operation, and is owned by you (or you are an admin) before deletion.
+6. **[CONFIRM] Delete:** `mythic_delete_api_token {"token_id": 123}`. Mythic enforces operation and ownership authorization for the deletion.
 
 ## 9. Safe manual JSON testing via `local-test/scripts/call_mcp_tool.py`
 

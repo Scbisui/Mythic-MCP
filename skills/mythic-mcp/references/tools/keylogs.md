@@ -8,7 +8,7 @@ Keylogger data retrieval by callback.
 
 ## `mythic_get_keylogs`
 
-Get all keylogger data captured in the current Mythic operation
+Get all keylogger data captured in operations accessible to the authenticated Mythic session
 
 _No parameters._
 
@@ -16,7 +16,7 @@ _No parameters._
 
 ## `mythic_get_keylogs_by_callback`
 
-Get all keylogger data captured by a specific callback in the current Mythic operation
+Get all keylogger data captured by a specific callback accessible to the authenticated Mythic session
 
 ### Parameters
 

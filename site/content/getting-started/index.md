@@ -13,20 +13,21 @@ your environment.
 
 - **API token (recommended production):** set `MYTHIC_API_TOKEN=mtk_…`. This is
   token-only mode: no `mythic_login` call is required or allowed. Mythic 4
-  `mtk_…` tokens are bound to one operation by the Mythic server; the MCP server
-  operates in the authenticated session's current Mythic operation.
+  `mtk_…` tokens are bound to one operation by the Mythic server.
 - **JWT in `MYTHIC_API_TOKEN`:** accepted for API compatibility, but JWTs are
-  not server-bound to an operation. Operation access and isolation are enforced
-  by Mythic platform permissions and scopes, and the MCP server scopes queries
-  and result filtering to the session's current operation.
+  not server-bound to an operation. Mythic platform permissions and scopes
+  govern operation access.
 - **Username / password:** set `MYTHIC_USERNAME` and `MYTHIC_PASSWORD` and call
   `mythic_login` (or let the SDK authenticate on the first tool call). Intended
   for local development, CI, and password-mode E2E testing (E2E can also run
-  with `MYTHIC_API_TOKEN`). Operation access and isolation are enforced by
-  Mythic platform permissions.
+  with `MYTHIC_API_TOKEN`). Mythic platform permissions govern access,
+  including multiple operations assigned to the user.
 
-In all modes, data tools are scoped to the authenticated session's current
-Mythic operation. See [Configuration](configuration.md) and
+In all modes, the Mythic C2 server is the sole authority for which operations
+and rows a session can access. The MCP server forwards requests and optional
+`operation_id` values to Mythic (enforcing access through Mythic permissions,
+scopes, and API token binding) and does not pin, filter, or reject operations
+locally. See [Configuration](configuration.md) and
 [Architecture](../architecture.md#authentication-modes) for details.
 
 ## Paths

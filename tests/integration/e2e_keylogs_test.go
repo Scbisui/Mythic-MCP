@@ -38,7 +38,7 @@ func findCallbackWithKeylogs(t *testing.T, setup *MCPTestSetup) (*types.Callback
 	return cbs[0], nil
 }
 
-// TestE2E_Keylogs_GetKeylogs tests listing keylogs scoped to the current operation
+// TestE2E_Keylogs_GetKeylogs tests listing keylogs
 func TestE2E_Keylogs_GetKeylogs(t *testing.T) {
 	setup := SetupE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
@@ -46,18 +46,15 @@ func TestE2E_Keylogs_GetKeylogs(t *testing.T) {
 	result, err := setup.CallMCPTool("mythic_get_keylogs", map[string]interface{}{})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_keylogs")
-	requireItemsScopedToOperation(t, "mythic_get_keylogs", content, operationID, "all_keylogs")
+	requireItemsWithOperationID(t, "mythic_get_keylogs", content, operationID, "all_keylogs")
 
 	fields := []any{
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"returned_count", len(content),
 	}
-	if len(content) > 0 {
-		first := itemMap(content, 0)
-		require.NotNil(t, first)
+	if first := firstItemForOperation(content, operationID); first != nil {
 		require.NotZero(t, mapInt(first, "id"))
-		assert.Equal(t, operationID, mapInt(first, "operation_id"))
 		fields = append(fields, keylogEvidenceFields(first)...)
 	} else {
 		cb := selectSeededCallback(t, setup)
@@ -84,7 +81,7 @@ func TestE2E_Keylogs_GetKeylogsByCallback(t *testing.T) {
 	})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_keylogs_by_callback")
-	requireItemsScopedToOperation(t, "mythic_get_keylogs_by_callback", content, operationID, "callback_keylogs")
+	requireItemsInOperation(t, "mythic_get_keylogs_by_callback", content, operationID, "callback_keylogs")
 
 	fields := []any{"callback", cb.DisplayID, "operation_id", operationID, "count", len(content)}
 	if len(content) > 0 {
@@ -122,7 +119,7 @@ func TestE2E_Keylogs_FullWorkflow(t *testing.T) {
 	allKeylogsResult, err := setup.CallMCPTool("mythic_get_keylogs", map[string]interface{}{})
 	require.NoError(t, err)
 	allContent := requireContentList(t, allKeylogsResult, "mythic_get_keylogs")
-	requireItemsScopedToOperation(t, "mythic_get_keylogs", allContent, operationID, "all_keylogs")
+	requireItemsWithOperationID(t, "mythic_get_keylogs", allContent, operationID, "all_keylogs")
 
 	cb, _ := findCallbackWithKeylogs(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -132,12 +129,12 @@ func TestE2E_Keylogs_FullWorkflow(t *testing.T) {
 	})
 	require.NoError(t, err)
 	callbackContent := requireContentList(t, callbackKeylogsResult, "mythic_get_keylogs_by_callback")
-	requireItemsScopedToOperation(t, "mythic_get_keylogs_by_callback", callbackContent, operationID, "callback_keylogs")
+	requireItemsInOperation(t, "mythic_get_keylogs_by_callback", callbackContent, operationID, "callback_keylogs")
 
 	capability, available := keylogCapability(t, setup, cb)
 	fields := []any{
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"returned_count", len(allContent),
 		"callback", cb.DisplayID,
 		"callback_keylog_count", len(callbackContent),
@@ -167,7 +164,7 @@ func TestE2E_Keylogs_KeylogDetails(t *testing.T) {
 	})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_keylogs_by_callback")
-	requireItemsScopedToOperation(t, "mythic_get_keylogs_by_callback", content, operationID, "callback_keylogs")
+	requireItemsInOperation(t, "mythic_get_keylogs_by_callback", content, operationID, "callback_keylogs")
 
 	if len(content) == 0 {
 		capability, available := keylogCapability(t, setup, cb)

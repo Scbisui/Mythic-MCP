@@ -32,14 +32,9 @@ type Client struct {
 	// authMutex protects authentication state
 	authMutex sync.RWMutex
 
-	// currentOperationID is the currently selected/pinned operation ID. It is
-	// protected by authMutex.
+	// currentOperationID is the currently selected operation ID, protected by
+	// authMutex.
 	currentOperationID *int
-
-	// operationPinned records that the operation was explicitly selected (e.g.
-	// by the server's operation guard) and must not be silently replaced by
-	// background whoami/token-refresh responses.
-	operationPinned bool
 
 	// subscriptionClient is the WebSocket subscription client
 	subscriptionClient *graphql.SubscriptionClient
@@ -171,36 +166,26 @@ func (c *Client) Close() error {
 	return nil
 }
 
-// SetCurrentOperation sets and pins the current operation ID for the client.
-// All subsequent API calls will use this operation context. Once pinned, the
-// operation cannot be silently repointed by GetMe or token refresh; callers
-// must explicitly set it again to change operations.
+// SetCurrentOperation sets the current operation ID for the client.
+// All subsequent API calls will use this operation context.
 func (c *Client) SetCurrentOperation(operationID int) {
 	c.authMutex.Lock()
 	defer c.authMutex.Unlock()
 	if operationID <= 0 {
 		c.currentOperationID = nil
-		c.operationPinned = false
 		return
 	}
 	id := operationID
 	c.currentOperationID = &id
-	c.operationPinned = true
 }
 
-// observeCurrentOperation records a server-reported operation ID only when the
-// client has no current operation yet. It never overwrites an existing or
-// pinned operation, preventing whoami/token-refresh responses from silently
-// repointing the client to another operation.
+// observeCurrentOperation records a server-reported operation ID when positive.
 func (c *Client) observeCurrentOperation(operationID int) {
 	if operationID <= 0 {
 		return
 	}
 	c.authMutex.Lock()
 	defer c.authMutex.Unlock()
-	if c.operationPinned || (c.currentOperationID != nil && *c.currentOperationID > 0) {
-		return
-	}
 	id := operationID
 	c.currentOperationID = &id
 }
@@ -216,37 +201,18 @@ func (c *Client) GetCurrentOperation() *int {
 	return &id
 }
 
-// CurrentOperationID returns the client's current/pinned operation ID. If the
-// client does not know it yet (for example, an API-token client that has not
-// called GetMe), it queries whoami once to discover the account's operation.
-// It never switches operations and returns ErrNoCurrentOperation when no
-// operation can be resolved.
+// CurrentOperationID returns the client's current operation ID. If the client
+// does not know it yet (for example, an API-token client that has not called
+// GetMe), it queries whoami once to discover the account's operation. It
+// returns ErrNoCurrentOperation when no operation can be resolved.
 func (c *Client) CurrentOperationID(ctx context.Context) (int, error) {
 	return c.resolveCurrentOperationID(ctx)
-}
-
-// RequireOperationID resolves the current/pinned operation and validates an
-// optional caller-supplied operation ID against it. A requested value of 0
-// defaults to the current operation. Any nonzero value that does not match the
-// pinned/current operation is rejected with ErrPermissionDenied.
-func (c *Client) RequireOperationID(ctx context.Context, requested int) (int, error) {
-	current, err := c.resolveCurrentOperationID(ctx)
-	if err != nil {
-		return 0, WrapError("RequireOperationID", err, "failed to resolve current operation")
-	}
-	if requested != 0 {
-		if requested < 0 || requested != current {
-			return 0, WrapError("RequireOperationID", ErrPermissionDenied,
-				fmt.Sprintf("operation_id %d does not match the pinned/current operation %d; cross-operation access is not allowed", requested, current))
-		}
-	}
-	return current, nil
 }
 
 // resolveCurrentOperationID returns the client's current operation ID. If the
 // client does not know it yet (for example, an API-token client that has not
 // called GetMe), it queries whoami once to discover the account's current
-// operation. It never switches operations.
+// operation.
 func (c *Client) resolveCurrentOperationID(ctx context.Context) (int, error) {
 	if current := c.GetCurrentOperation(); current != nil && *current > 0 {
 		return *current, nil
@@ -257,7 +223,7 @@ func (c *Client) resolveCurrentOperationID(ctx context.Context) (int, error) {
 	}
 	if me.CurrentOperation == nil || me.CurrentOperation.ID <= 0 {
 		return 0, WrapError("resolveCurrentOperationID", ErrNoCurrentOperation,
-			"authenticated user has no current operation; select or pin an operation before accessing operation data")
+			"authenticated user has no current operation")
 	}
 	return me.CurrentOperation.ID, nil
 }

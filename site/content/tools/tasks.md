@@ -248,13 +248,13 @@ Get details of a specific response by ID
 
 ## `mythic_get_latest_responses`
 
-Get the latest responses for an operation
+Get the latest responses for an operation accessible to the authenticated Mythic session
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted. |
+| `operation_id` | `int` | _optional_ | Optional operation ID; passed to Mythic, which enforces access. Omit to use Mythic's current/default operation. |
 | `limit` | `int` | _optional_ | Maximum number of responses to return (default 50) |
 
 
@@ -263,12 +263,13 @@ Get the latest responses for an operation
 
 ## `mythic_search_responses`
 
-Search for responses containing specific text
+Search for responses containing specific text in the current/default operation or an optional operation ID
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `operation_id` | `int` | _optional_ | Optional operation ID; passed to Mythic, which enforces access. Omit to use Mythic's current/default operation. |
 | `search_term` | `string` | :material-check-bold:{ title="Required" } **required** | Text to search for in response output |
 | `limit` | `int` | _optional_ | Maximum number of responses to return (default 50) |
 

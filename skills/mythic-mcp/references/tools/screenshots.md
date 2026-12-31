@@ -8,7 +8,7 @@ Screenshot capture timeline, thumbnails, downloads.
 
 ## `mythic_get_screenshots`
 
-Get screenshots captured by a specific callback in the current Mythic operation
+Get screenshots captured by a specific callback, as permitted by the authenticated Mythic session
 
 ### Parameters
 
@@ -21,7 +21,7 @@ Get screenshots captured by a specific callback in the current Mythic operation
 
 ## `mythic_get_screenshot_by_id`
 
-Get detailed information about a specific screenshot by its ID in the current Mythic operation
+Get detailed information about a specific screenshot by its ID, as permitted by the authenticated Mythic session
 
 ### Parameters
 
@@ -33,7 +33,7 @@ Get detailed information about a specific screenshot by its ID in the current My
 
 ## `mythic_get_screenshot_timeline`
 
-Get screenshots from a callback within a specific time range in the current Mythic operation
+Get screenshots from a callback within a specific time range, as permitted by the authenticated Mythic session
 
 ### Parameters
 
@@ -47,7 +47,7 @@ Get screenshots from a callback within a specific time range in the current Myth
 
 ## `mythic_get_screenshot_thumbnail`
 
-Download thumbnail image of a screenshot in the current Mythic operation
+Download thumbnail image of a screenshot, as permitted by the authenticated Mythic session
 
 ### Parameters
 
@@ -59,7 +59,7 @@ Download thumbnail image of a screenshot in the current Mythic operation
 
 ## `mythic_download_screenshot`
 
-Download the full resolution screenshot image from the current Mythic operation
+Download the full resolution screenshot image, as permitted by the authenticated Mythic session
 
 ### Parameters
 
@@ -71,7 +71,7 @@ Download the full resolution screenshot image from the current Mythic operation
 
 ## `mythic_delete_screenshot`
 
-Delete a screenshot from the current Mythic operation (destructive operation)
+Delete a screenshot, as permitted by the authenticated Mythic session (destructive operation)
 
 ### Parameters
 

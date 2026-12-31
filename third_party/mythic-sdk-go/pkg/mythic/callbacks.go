@@ -9,18 +9,12 @@ import (
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
 
-// GetAllCallbacks retrieves all callbacks (active and inactive) for the
-// current/pinned operation.
+// GetAllCallbacks retrieves all callbacks (active and inactive).
 func (c *Client) GetAllCallbacks(ctx context.Context) ([]*types.Callback, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetAllCallbacks", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Callback []struct {
 			ID              int    `graphql:"id"`
@@ -59,27 +53,20 @@ func (c *Client) GetAllCallbacks(ctx context.Context) ([]*types.Callback, error)
 				ID       int    `graphql:"id"`
 				Username string `graphql:"username"`
 			} `graphql:"operator"`
-		} `graphql:"callback(where: {operation_id: {_eq: $operation_id}}, order_by: {id: desc})"`
+		} `graphql:"callback(order_by: {id: desc})"`
 	}
 
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
-
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, nil)
 	if err != nil {
 		return nil, WrapError("GetAllCallbacks", err, "failed to query callbacks")
 	}
 
-	callbacks := make([]*types.Callback, 0, len(query.Callback))
-	for _, cb := range query.Callback {
-		if !sameOperationRow(cb.OperationID, operationID) {
-			continue
-		}
+	callbacks := make([]*types.Callback, len(query.Callback))
+	for i, cb := range query.Callback {
 		initCallback, _ := parseTime(cb.InitCallback) //nolint:errcheck // Timestamp parse errors not critical
 		lastCheckin, _ := parseTime(cb.LastCheckin)   //nolint:errcheck // Timestamp parse errors not critical
 
-		callbacks = append(callbacks, &types.Callback{
+		callbacks[i] = &types.Callback{
 			ID:              cb.ID,
 			DisplayID:       cb.DisplayID,
 			AgentCallbackID: cb.AgentCallbackID,
@@ -117,24 +104,18 @@ func (c *Client) GetAllCallbacks(ctx context.Context) ([]*types.Callback, error)
 				ID:       cb.Operator.ID,
 				Username: cb.Operator.Username,
 			},
-		})
+		}
 	}
 
 	return callbacks, nil
 }
 
-// GetAllActiveCallbacks retrieves only currently active callbacks for the
-// current/pinned operation.
+// GetAllActiveCallbacks retrieves only currently active callbacks.
 func (c *Client) GetAllActiveCallbacks(ctx context.Context) ([]*types.Callback, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetAllActiveCallbacks", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Callback []struct {
 			ID              int    `graphql:"id"`
@@ -173,27 +154,20 @@ func (c *Client) GetAllActiveCallbacks(ctx context.Context) ([]*types.Callback, 
 				ID       int    `graphql:"id"`
 				Username string `graphql:"username"`
 			} `graphql:"operator"`
-		} `graphql:"callback(where: {active: {_eq: true}, operation_id: {_eq: $operation_id}}, order_by: {id: desc})"`
+		} `graphql:"callback(where: {active: {_eq: true}}, order_by: {id: desc})"`
 	}
 
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
-
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, nil)
 	if err != nil {
 		return nil, WrapError("GetAllActiveCallbacks", err, "failed to query active callbacks")
 	}
 
-	callbacks := make([]*types.Callback, 0, len(query.Callback))
-	for _, cb := range query.Callback {
-		if !sameOperationRow(cb.OperationID, operationID) {
-			continue
-		}
+	callbacks := make([]*types.Callback, len(query.Callback))
+	for i, cb := range query.Callback {
 		initCallback, _ := parseTime(cb.InitCallback) //nolint:errcheck // Timestamp parse errors not critical
 		lastCheckin, _ := parseTime(cb.LastCheckin)   //nolint:errcheck // Timestamp parse errors not critical
 
-		callbacks = append(callbacks, &types.Callback{
+		callbacks[i] = &types.Callback{
 			ID:              cb.ID,
 			DisplayID:       cb.DisplayID,
 			AgentCallbackID: cb.AgentCallbackID,
@@ -231,21 +205,15 @@ func (c *Client) GetAllActiveCallbacks(ctx context.Context) ([]*types.Callback, 
 				ID:       cb.Operator.ID,
 				Username: cb.Operator.Username,
 			},
-		})
+		}
 	}
 
 	return callbacks, nil
 }
 
-// GetCallbackByID retrieves a specific callback by its display ID within the
-// current/pinned operation.
+// GetCallbackByID retrieves a specific callback by its display ID.
 func (c *Client) GetCallbackByID(ctx context.Context, displayID int) (*types.Callback, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
-		return nil, err
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetCallbackByID", 0)
-	if err != nil {
 		return nil, err
 	}
 
@@ -287,15 +255,14 @@ func (c *Client) GetCallbackByID(ctx context.Context, displayID int) (*types.Cal
 				ID       int    `graphql:"id"`
 				Username string `graphql:"username"`
 			} `graphql:"operator"`
-		} `graphql:"callback(where: {display_id: {_eq: $displayID}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"callback(where: {display_id: {_eq: $displayID}}, limit: 1)"`
 	}
 
 	variables := map[string]interface{}{
-		"displayID":    displayID,
-		"operation_id": operationID,
+		"displayID": displayID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetCallbackByID", err, "failed to query callback")
 	}
@@ -305,9 +272,6 @@ func (c *Client) GetCallbackByID(ctx context.Context, displayID int) (*types.Cal
 	}
 
 	cb := query.Callback[0]
-	if err := rejectCrossOperationRow("GetCallbackByID", cb.OperationID, operationID, "callback"); err != nil {
-		return nil, err
-	}
 	initCallback, _ := parseTime(cb.InitCallback) //nolint:errcheck // Timestamp parse errors not critical
 	lastCheckin, _ := parseTime(cb.LastCheckin)   //nolint:errcheck // Timestamp parse errors not critical
 
@@ -362,15 +326,6 @@ func (c *Client) UpdateCallback(ctx context.Context, req *types.CallbackUpdateRe
 
 	if req == nil || req.CallbackDisplayID <= 0 {
 		return WrapError("UpdateCallback", ErrInvalidConfig, "callback display ID is required")
-	}
-
-	if _, err := c.resolveOperationFor(ctx, "UpdateCallback", 0); err != nil {
-		return err
-	}
-	// Verify the target callback belongs to the pinned/current operation
-	// before invoking the update action.
-	if _, err := c.GetCallbackByID(ctx, req.CallbackDisplayID); err != nil {
-		return WrapError("UpdateCallback", err, "failed to verify callback operation")
 	}
 
 	input := map[string]interface{}{
@@ -464,32 +419,6 @@ func (c *Client) CreateCallback(ctx context.Context, input *CreateCallbackInput)
 		return WrapError("CreateCallback", ErrInvalidInput, "payload UUID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "CreateCallback", 0)
-	if err != nil {
-		return err
-	}
-	// The payload used to create the callback must belong to the pinned/current
-	// operation.
-	var payloadCheck struct {
-		Payload []struct {
-			ID          int `graphql:"id"`
-			OperationID int `graphql:"operation_id"`
-		} `graphql:"payload(where: {uuid: {_eq: $uuid}, operation_id: {_eq: $operation_id}}, limit: 1)"`
-	}
-	if err := c.executeQuery(ctx, &payloadCheck, map[string]interface{}{
-		"uuid":         input.PayloadUUID,
-		"operation_id": operationID,
-	}); err != nil {
-		return WrapError("CreateCallback", err, "failed to verify payload operation")
-	}
-	if len(payloadCheck.Payload) == 0 {
-		return WrapError("CreateCallback", ErrNotFound,
-			fmt.Sprintf("payload %s not found in the current operation %d", input.PayloadUUID, operationID))
-	}
-	if err := rejectCrossOperationRow("CreateCallback", payloadCheck.Payload[0].OperationID, operationID, "payload"); err != nil {
-		return err
-	}
-
 	var mutation struct {
 		CreateCallback struct {
 			Status string `graphql:"status"`
@@ -532,7 +461,7 @@ func (c *Client) CreateCallback(ctx context.Context, input *CreateCallbackInput)
 		"newCallback": newCallback,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("CreateCallback", err, "failed to create callback")
 	}
@@ -557,16 +486,8 @@ func (c *Client) DeleteCallback(ctx context.Context, callbackIDs []int) error {
 		return WrapError("DeleteCallback", ErrInvalidInput, "at least one callback ID required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "DeleteCallback", 0)
-	if err != nil {
-		return err
-	}
-	if err := c.verifyCallbackDisplayIDs(ctx, "DeleteCallback", callbackIDs, operationID); err != nil {
-		return err
-	}
-
 	// Try hard delete first (admin-only mutation)
-	err = c.deleteCallbacksHard(ctx, callbackIDs)
+	err := c.deleteCallbacksHard(ctx, callbackIDs)
 	if err == nil {
 		return nil
 	}
@@ -671,14 +592,6 @@ func (c *Client) AddCallbackGraphEdge(ctx context.Context, sourceID, destination
 		return WrapError("AddCallbackGraphEdge", ErrInvalidInput, "c2 profile name is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "AddCallbackGraphEdge", 0)
-	if err != nil {
-		return err
-	}
-	if err := c.verifyCallbackDisplayIDs(ctx, "AddCallbackGraphEdge", []int{sourceID, destinationID}, operationID); err != nil {
-		return err
-	}
-
 	var mutation struct {
 		CallbackGraphEdgeAdd struct {
 			Status string `graphql:"status"`
@@ -692,7 +605,7 @@ func (c *Client) AddCallbackGraphEdge(ctx context.Context, sourceID, destination
 		"c2profile":      c2ProfileName,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("AddCallbackGraphEdge", err, "failed to add callback edge")
 	}
@@ -714,30 +627,6 @@ func (c *Client) RemoveCallbackGraphEdge(ctx context.Context, edgeID int) error 
 		return WrapError("RemoveCallbackGraphEdge", ErrInvalidInput, "edge ID must be positive")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "RemoveCallbackGraphEdge", 0)
-	if err != nil {
-		return err
-	}
-	var edgeCheck struct {
-		Callbackgraphedge []struct {
-			ID          int `graphql:"id"`
-			OperationID int `graphql:"operation_id"`
-		} `graphql:"callbackgraphedge(where: {id: {_eq: $edge_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
-	}
-	if err := c.executeQuery(ctx, &edgeCheck, map[string]interface{}{
-		"edge_id":      edgeID,
-		"operation_id": operationID,
-	}); err != nil {
-		return WrapError("RemoveCallbackGraphEdge", err, "failed to verify callback edge operation")
-	}
-	if len(edgeCheck.Callbackgraphedge) == 0 {
-		return WrapError("RemoveCallbackGraphEdge", ErrNotFound,
-			fmt.Sprintf("callback graph edge %d not found in the current operation %d", edgeID, operationID))
-	}
-	if err := rejectCrossOperationRow("RemoveCallbackGraphEdge", edgeCheck.Callbackgraphedge[0].OperationID, operationID, "callback graph edge"); err != nil {
-		return err
-	}
-
 	var mutation struct {
 		CallbackGraphEdgeRemove struct {
 			Status string `graphql:"status"`
@@ -749,7 +638,7 @@ func (c *Client) RemoveCallbackGraphEdge(ctx context.Context, edgeID int) error 
 		"edge_id": edgeID,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("RemoveCallbackGraphEdge", err, "failed to remove callback edge")
 	}
@@ -769,13 +658,6 @@ func (c *Client) ExportCallbackConfig(ctx context.Context, callbackDisplayID int
 
 	if callbackDisplayID <= 0 {
 		return "", WrapError("ExportCallbackConfig", ErrInvalidInput, "callback display ID is required")
-	}
-
-	if _, err := c.resolveOperationFor(ctx, "ExportCallbackConfig", 0); err != nil {
-		return "", err
-	}
-	if _, err := c.GetCallbackByID(ctx, callbackDisplayID); err != nil {
-		return "", WrapError("ExportCallbackConfig", err, "failed to verify callback operation")
 	}
 
 	var query struct {
@@ -813,39 +695,10 @@ func (c *Client) ImportCallbackConfig(ctx context.Context, config string) error 
 		return WrapError("ImportCallbackConfig", ErrInvalidInput, "config is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "ImportCallbackConfig", 0)
-	if err != nil {
-		return err
-	}
-
 	// Parse config as JSON to validate and pass as jsonb
 	var configObj map[string]interface{}
 	if err := json.Unmarshal([]byte(config), &configObj); err != nil {
 		return WrapError("ImportCallbackConfig", err, "invalid config JSON")
-	}
-
-	// Reject configs that explicitly carry a different operation_id so a caller
-	// cannot import state from another operation into the current one.
-	checkConfigOperation := func(section string) error {
-		obj, ok := configObj[section].(map[string]interface{})
-		if !ok {
-			return nil
-		}
-		if v, ok := obj["operation_id"].(float64); ok && int(v) != 0 && int(v) != operationID {
-			return WrapError("ImportCallbackConfig", ErrPermissionDenied,
-				fmt.Sprintf("config %s.operation_id %d does not match the current operation %d", section, int(v), operationID))
-		}
-		return nil
-	}
-	if err := checkConfigOperation("callback"); err != nil {
-		return err
-	}
-	if err := checkConfigOperation("payload"); err != nil {
-		return err
-	}
-	if v, ok := configObj["operation_id"].(float64); ok && int(v) != 0 && int(v) != operationID {
-		return WrapError("ImportCallbackConfig", ErrPermissionDenied,
-			fmt.Sprintf("config operation_id %d does not match the current operation %d", int(v), operationID))
 	}
 
 	// Ensure mythictree_groups has a default value to avoid database not-null constraint

@@ -139,10 +139,8 @@ func (c *Client) Login(ctx context.Context) error {
 	c.config.RefreshToken = authResp.RefreshToken
 	c.authenticated = true
 
-	// Store current operation ID only if not already pinned/known, so a fresh
-	// login after Logout/SetCredentials still resolves it while an existing
-	// pinned operation is never silently repointed.
-	if authResp.User.CurrentOperationID > 0 && c.currentOperationID == nil {
+	// Store the server-reported current operation ID.
+	if authResp.User.CurrentOperationID > 0 {
 		id := authResp.User.CurrentOperationID
 		c.currentOperationID = &id
 	}
@@ -196,9 +194,8 @@ func (c *Client) CreateAPITokenWithOptions(ctx context.Context, opts *CreateAPIT
 		return nil, WrapError("CreateAPIToken", ErrInvalidInput, "at least one scope is required")
 	}
 
-	// The token must be bound to the client's pinned/current operation. An
-	// explicit OperationID is treated as a requested operation and rejected if
-	// it does not match; zero defaults to the current operation.
+	// An explicit OperationID is passed through to Mythic (which enforces
+	// permissions); zero defaults to the client's current operation.
 	operationID, err := c.resolveOperationFor(ctx, "CreateAPIToken", opts.OperationID)
 	if err != nil {
 		return nil, err
@@ -272,10 +269,6 @@ func (c *Client) CreateAPITokenWithOptions(ctx context.Context, opts *CreateAPIT
 	if created.TokenValue == "" {
 		return nil, WrapError("CreateAPIToken", ErrInvalidResponse, "no token value returned")
 	}
-	if created.OperationID != operationID {
-		return nil, WrapError("CreateAPIToken", ErrPermissionDenied,
-			fmt.Sprintf("created token belongs to operation %d, not the current operation %d", created.OperationID, operationID))
-	}
 	return created, nil
 }
 
@@ -330,10 +323,7 @@ func (c *Client) GetMe(ctx context.Context) (*Operator, error) {
 			ID:   me.CurrentOperationID,
 			Name: me.CurrentOperationName,
 		}
-		// Record the operation only while none is set. GetMe must never
-		// repoint an already pinned/current operation (for example after the
-		// server operation guard pinned one or a concurrent call observed a
-		// different value).
+		// Record the server-reported current operation.
 		c.observeCurrentOperation(me.CurrentOperationID)
 	}
 
@@ -379,7 +369,6 @@ func (c *Client) ClearCredentials() {
 	c.config.RefreshToken = ""
 	c.authenticated = false
 	c.currentOperationID = nil
-	c.operationPinned = false
 }
 
 // SetCredentials updates the username and password used for authentication.
@@ -397,7 +386,6 @@ func (c *Client) SetCredentials(username, password string) {
 	c.config.APIToken = ""
 	c.authenticated = false
 	c.currentOperationID = nil
-	c.operationPinned = false
 }
 
 // ClearRefreshToken clears only the refresh token.
@@ -492,34 +480,13 @@ func (c *Client) RefreshAccessToken(ctx context.Context) error {
 		return WrapError("RefreshAccessToken", ErrAuthenticationFailed, "no access token returned")
 	}
 
-	// Validate the operation binding before installing any token. Mythic mints
-	// refreshed JWTs from the operator's current database operation, so a
-	// changed operation would leave local scoping pinned to the old operation
-	// while the new token authorizes requests in the new one.
-	responseOpID := refreshResp.User.CurrentOperationID
-	currentOpID := 0
-	if c.currentOperationID != nil {
-		currentOpID = *c.currentOperationID
-	}
-	if c.operationPinned || currentOpID > 0 {
-		if responseOpID <= 0 {
-			return WrapError("RefreshAccessToken", ErrPermissionDenied,
-				fmt.Sprintf("refresh response did not report an operation for the new token; refusing to replace pins for operation %d", currentOpID))
-		}
-		if currentOpID <= 0 || responseOpID != currentOpID {
-			return WrapError("RefreshAccessToken", ErrPermissionDenied,
-				fmt.Sprintf("refreshed token belongs to operation %d, not the client's pinned operation %d; refusing to install new tokens", responseOpID, currentOpID))
-		}
-	}
-
-	// Update tokens in config only after the operation binding is verified.
+	// Update tokens in config.
 	c.config.AccessToken = refreshResp.AccessToken
 	c.config.RefreshToken = refreshResp.RefreshToken
 
-	// Record the operation only when none is set; an existing operation was
-	// validated above so token refresh can never silently repoint the client.
-	if responseOpID > 0 && c.currentOperationID == nil {
-		id := responseOpID
+	// Update current operation ID when the server reports one.
+	if refreshResp.User.CurrentOperationID > 0 {
+		id := refreshResp.User.CurrentOperationID
 		c.currentOperationID = &id
 	}
 

@@ -12,9 +12,8 @@ import (
 // filters.
 //
 // Mythic v4's generateReport mutation is asynchronous (it creates a report file
-// and returns only status/error) and accepts flat camelCase arguments. The
-// operation is the current operation selected in the client; OperationID is
-// still validated for API compatibility.
+// and returns only status/error) and accepts flat camelCase arguments.
+// OperationID is resolved for API compatibility but is not sent to the server.
 func (c *Client) GenerateReport(ctx context.Context, req *types.GenerateReportRequest) (*types.GenerateReportResponse, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -111,29 +110,6 @@ func (c *Client) GetRedirectRules(ctx context.Context, payloadUUID string) ([]*t
 
 	if payloadUUID == "" {
 		return nil, WrapError("GetRedirectRules", ErrInvalidInput, "payload UUID is required")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetRedirectRules", 0)
-	if err != nil {
-		return nil, err
-	}
-	var payloadQuery struct {
-		Payload []struct {
-			UUID        string `graphql:"uuid"`
-			OperationID int    `graphql:"operation_id"`
-		} `graphql:"payload(where: {uuid: {_eq: $uuid}, operation_id: {_eq: $operation_id}}, limit: 1)"`
-	}
-	if err := c.executeQuery(ctx, &payloadQuery, map[string]interface{}{
-		"uuid":         payloadUUID,
-		"operation_id": operationID,
-	}); err != nil {
-		return nil, WrapError("GetRedirectRules", err, "failed to verify payload operation")
-	}
-	if len(payloadQuery.Payload) == 0 {
-		return nil, WrapError("GetRedirectRules", ErrNotFound, "payload not found in the current operation")
-	}
-	if err := rejectCrossOperationRow("GetRedirectRules", payloadQuery.Payload[0].OperationID, operationID, "payload"); err != nil {
-		return nil, err
 	}
 
 	query := `query GetRedirectRules($uuid: String!) {

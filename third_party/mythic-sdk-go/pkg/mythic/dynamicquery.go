@@ -79,14 +79,6 @@ func (c *Client) DynamicQueryFunction(ctx context.Context, command, parameterNam
 		otherParameters = map[string]interface{}{}
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "DynamicQueryFunction", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyCallbackDisplayIDs(ctx, "DynamicQueryFunction", []int{callbackDisplayID}, operationID); err != nil {
-		return nil, err
-	}
-
 	mutation := `mutation DynamicQueryFunction(
 		$command: String!,
 		$parameter_name: String!,
@@ -226,14 +218,6 @@ func (c *Client) TypedArrayParseFunction(ctx context.Context, command, parameter
 	}
 	if callbackDisplayID <= 0 {
 		return nil, WrapError("TypedArrayParseFunction", ErrInvalidInput, "callback display ID must be positive")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "TypedArrayParseFunction", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyCallbackDisplayIDs(ctx, "TypedArrayParseFunction", []int{callbackDisplayID}, operationID); err != nil {
-		return nil, err
 	}
 
 	mutation := `mutation TypedArrayParseFunction(

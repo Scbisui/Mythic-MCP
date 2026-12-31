@@ -59,7 +59,7 @@ func TestE2E_Payloads_GetPayloads(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_payloads")
 	require.NotEmpty(t, content)
-	requireItemsScopedToOperation(t, "mythic_get_payloads", content, operationID, "payloads_list")
+	requireItemsWithOperationID(t, "mythic_get_payloads", content, operationID, "payloads_list")
 	require.True(t, listContainsStringField(content, "uuid", seeded.UUID),
 		"selected payload %s should be present in get_payloads", seeded.UUID)
 
@@ -74,7 +74,7 @@ func TestE2E_Payloads_GetPayloads(t *testing.T) {
 	require.NotNil(t, listed)
 	assert.Equal(t, operationID, mapInt(listed, "operation_id"))
 	logEvidence(t, "mythic_get_payloads",
-		append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "count", len(content), "selected_found", true}, payloadEvidenceFields(listed)...)...)
+		append([]any{"operation_id", operationID, "session_operation_id", operationID, "count", len(content), "selected_found", true}, payloadEvidenceFields(listed)...)...)
 }
 
 // TestE2E_Payloads_GetPayload tests getting specific payload
@@ -95,7 +95,7 @@ func TestE2E_Payloads_GetPayload(t *testing.T) {
 	assert.Equal(t, seeded.UUID, mapString(meta, "uuid"))
 	assert.Equal(t, seeded.ID, mapInt(meta, "id"))
 	assert.Equal(t, operationID, mapInt(meta, "operation_id"))
-	logEvidence(t, "mythic_get_payload", append([]any{"operation_id", operationID, "pinned_operation_id", operationID}, payloadEvidenceFields(meta)...)...)
+	logEvidence(t, "mythic_get_payload", append([]any{"operation_id", operationID, "session_operation_id", operationID}, payloadEvidenceFields(meta)...)...)
 }
 
 // TestE2E_Payloads_GetPayloadTypes tests listing payload types
@@ -156,7 +156,7 @@ func TestE2E_Payloads_CreatePayload(t *testing.T) {
 	assert.Equal(t, "success", mapString(getMeta, "build_phase"))
 	assert.False(t, mapBool(getMeta, "deleted"))
 	assert.Equal(t, operationID, mapInt(getMeta, "operation_id"))
-	logEvidence(t, "mythic_wait_for_payload", append([]any{"operation_id", operationID, "pinned_operation_id", operationID}, payloadEvidenceFields(getMeta)...)...)
+	logEvidence(t, "mythic_wait_for_payload", append([]any{"operation_id", operationID, "session_operation_id", operationID}, payloadEvidenceFields(getMeta)...)...)
 
 	deleteRes, err := setup.CallMCPTool("mythic_delete_payload", map[string]interface{}{
 		"payload_uuid": payloadUUID,
@@ -310,8 +310,8 @@ func TestE2E_Payloads_GetPayloadOnHost(t *testing.T) {
 	})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_payload_on_host")
-	requireItemsScopedToOperation(t, "mythic_get_payload_on_host", content, operationID, "payload_on_host")
-	fields := []any{"operation_id", operationID, "pinned_operation_id", operationID, "count", len(content)}
+	requireItemsInOperation(t, "mythic_get_payload_on_host", content, operationID, "payload_on_host")
+	fields := []any{"operation_id", operationID, "session_operation_id", operationID, "count", len(content)}
 	if len(content) > 0 {
 		first := itemMap(content, 0)
 		require.NotNil(t, first)

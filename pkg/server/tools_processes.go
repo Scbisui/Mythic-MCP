@@ -15,7 +15,7 @@ func (s *Server) registerProcessesTools() {
 	// mythic_get_processes - List all processes
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_processes",
-		Description: "Get a list of all processes enumerated in the current Mythic operation",
+		Description: "Get a list of all processes enumerated in operations accessible to the authenticated Mythic session",
 	}, s.handleGetProcesses)
 
 	// mythic_get_processes_by_callback - List processes by callback
@@ -57,20 +57,10 @@ type getProcessesByHostArgs struct {
 
 // handleGetProcesses retrieves all processes
 func (s *Server) handleGetProcesses(ctx context.Context, req *mcp.CallToolRequest, args getProcessesArgs) (*mcp.CallToolResult, any, error) {
-	opID, err := s.requireScopedOperationID(ctx, "processes")
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
 	processes, err := s.mythicClient.GetProcesses(ctx)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	processes = filterByOperationID(processes, opID, func(p *types.Process) int {
-		if p == nil {
-			return 0
-		}
-		return p.OperationID
-	})
 
 	data, err := json.MarshalIndent(processes, "", "  ")
 	if err != nil {
@@ -88,30 +78,17 @@ func (s *Server) handleGetProcesses(ctx context.Context, req *mcp.CallToolReques
 
 // handleGetProcessesByCallback retrieves processes for a callback
 func (s *Server) handleGetProcessesByCallback(ctx context.Context, req *mcp.CallToolRequest, args getProcessesByCallbackArgs) (*mcp.CallToolResult, any, error) {
-	opID, err := s.requireScopedOperationID(ctx, "processes")
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
 	// Args are callback display_id; mythictree process queries filter on the
 	// internal callback_id, so resolve display_id -> callback.ID first.
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	if err := s.validateCallbackOperation(callback); err != nil {
-		return nil, nil, err
-	}
 
 	processes, err := s.mythicClient.GetProcessesByCallback(ctx, callback.ID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	processes = filterByOperationID(processes, opID, func(p *types.Process) int {
-		if p == nil {
-			return 0
-		}
-		return p.OperationID
-	})
 
 	data, err := json.MarshalIndent(processes, "", "  ")
 	if err != nil {
@@ -130,25 +107,17 @@ func (s *Server) handleGetProcessesByCallback(ctx context.Context, req *mcp.Call
 
 // handleGetProcessTree retrieves process tree for a callback
 func (s *Server) handleGetProcessTree(ctx context.Context, req *mcp.CallToolRequest, args getProcessTreeArgs) (*mcp.CallToolResult, any, error) {
-	opID, err := s.requireScopedOperationID(ctx, "process tree")
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
 	// Args are callback display_id; GetProcessTree queries mythictree by the
 	// internal callback_id, so resolve display_id -> callback.ID first.
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	if err := s.validateCallbackOperation(callback); err != nil {
-		return nil, nil, err
-	}
 
 	processTree, err := s.mythicClient.GetProcessTree(ctx, callback.ID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	processTree = filterProcessTreeByOperation(processTree, opID)
 
 	data, err := json.MarshalIndent(processTree, "", "  ")
 	if err != nil {
@@ -170,31 +139,20 @@ func (s *Server) handleGetProcessesByHost(ctx context.Context, req *mcp.CallTool
 	// Resolve the host using the same ID scheme as mythic_get_hosts, then
 	// query the host's operation and filter by hostname. This avoids relying
 	// on SDK GetProcessesByHost's callback-ID-only host lookup when host IDs
-	// are operation-scoped synthetic IDs.
-	currentOpID, err := s.requireOperationID(ctx, 0)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
+	// are operation-specific synthetic IDs.
 	host, err := s.resolveHostByID(ctx, args.HostID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
 
-	opID := host.OperationID
-	if opID == 0 {
-		opID = currentOpID
-	} else if opID != currentOpID {
-		return nil, nil, fmt.Errorf("permission denied: host %d belongs to operation %d, not current operation %d", args.HostID, opID, currentOpID)
-	}
-
-	allProcesses, err := s.mythicClient.GetProcessesByOperation(ctx, opID)
+	allProcesses, err := s.mythicClient.GetProcessesByOperation(ctx, host.OperationID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
 
 	processes := make([]*types.Process, 0)
 	for _, process := range allProcesses {
-		if process == nil || process.OperationID != opID {
+		if process == nil {
 			continue
 		}
 		if process.Host != nil && strings.EqualFold(process.Host.Host, host.Hostname) {
@@ -215,27 +173,4 @@ func (s *Server) handleGetProcessesByHost(ctx context.Context, req *mcp.CallTool
 			},
 		},
 	}, wrapList(processes), nil
-}
-
-// filterProcessTreeByOperation recursively removes any node whose process is
-// missing or belongs to a different operation, including nested children.
-func filterProcessTreeByOperation(nodes []*types.ProcessTree, opID int) []*types.ProcessTree {
-	if opID <= 0 {
-		return []*types.ProcessTree{}
-	}
-	out := make([]*types.ProcessTree, 0, len(nodes))
-	for _, node := range nodes {
-		if node == nil || node.Process == nil || node.Process.OperationID != opID {
-			continue
-		}
-		filtered := &types.ProcessTree{
-			Process:  node.Process,
-			Children: []*types.ProcessTree{},
-		}
-		if len(node.Children) > 0 {
-			filtered.Children = filterProcessTreeByOperation(node.Children, opID)
-		}
-		out = append(out, filtered)
-	}
-	return out
 }

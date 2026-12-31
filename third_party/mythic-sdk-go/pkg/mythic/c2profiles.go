@@ -111,13 +111,6 @@ func (c *Client) CreateC2Instance(ctx context.Context, req *types.CreateC2Instan
 		return WrapError("CreateC2Instance", ErrInvalidInput, "c2profile_id must be positive")
 	}
 
-	// C2 instances are created within the active operation; require a resolved
-	// operation so an unpinned client fails rather than acting ambiguously.
-	operationID, err := c.resolveOperationFor(ctx, "CreateC2Instance", 0)
-	if err != nil {
-		return err
-	}
-
 	var mutation struct {
 		CreateC2Instance struct {
 			Status string `graphql:"status"`
@@ -131,16 +124,13 @@ func (c *Client) CreateC2Instance(ctx context.Context, req *types.CreateC2Instan
 		"instance_name": req.InstanceName,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("CreateC2Instance", err, "failed to create C2 instance")
 	}
 
 	if mutation.CreateC2Instance.Status != "success" {
 		return WrapError("CreateC2Instance", ErrOperationFailed, mutation.CreateC2Instance.Error)
-	}
-	if err := c.verifyC2InstanceOperation(ctx, "CreateC2Instance", req.InstanceName, operationID); err != nil {
-		return err
 	}
 
 	return nil
@@ -155,11 +145,6 @@ func (c *Client) ImportC2Instance(ctx context.Context, req *types.ImportC2Instan
 
 	if req == nil || req.C2ProfileName == "" || req.InstanceName == "" || req.C2Instance == "" {
 		return WrapError("ImportC2Instance", ErrInvalidInput, "c2profile_name, instance_name, and c2_instance are required")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "ImportC2Instance", 0)
-	if err != nil {
-		return err
 	}
 
 	// Parse the c2_instance JSON string into a map for jsonb param
@@ -196,46 +181,7 @@ func (c *Client) ImportC2Instance(ctx context.Context, req *types.ImportC2Instan
 		errMsg, _ := importResult["error"].(string)
 		return WrapError("ImportC2Instance", ErrOperationFailed, errMsg)
 	}
-	if err := c.verifyC2InstanceOperation(ctx, "ImportC2Instance", req.InstanceName, operationID); err != nil {
-		return err
-	}
 
-	return nil
-}
-
-// verifyC2InstanceOperation confirms that a created/imported C2 instance was
-// persisted under the client's pinned operation. Mythic v4's createC2Instance
-// and importC2Instance actions derive the operation from the token's operation
-// claim and accept no operation_id argument, so verifying the resulting
-// c2profileparametersinstance rows is how ownership is enforced.
-func (c *Client) verifyC2InstanceOperation(ctx context.Context, op, instanceName string, operationID int) error {
-	if operationID <= 0 {
-		return WrapError(op, ErrNoCurrentOperation, "no operation is pinned for C2 instance ownership verification")
-	}
-	query := `query VerifyC2Instance($instance_name: String!, $operation_id: Int!) {
-		c2profileparametersinstance(where: {instance_name: {_eq: $instance_name}, operation_id: {_eq: $operation_id}}, limit: 1) {
-			id
-			instance_name
-			operation_id
-		}
-	}`
-	result, err := c.ExecuteRawGraphQL(ctx, query, map[string]interface{}{
-		"instance_name": instanceName,
-		"operation_id":  operationID,
-	})
-	if err != nil {
-		return WrapError(op, err, "failed to verify C2 instance operation ownership")
-	}
-	rows := rawInterfaceSlice(result, "c2profileparametersinstance")
-	if len(rows) == 0 {
-		return WrapError(op, ErrPermissionDenied,
-			fmt.Sprintf("C2 instance %q was not created in the pinned operation %d; refusing to report success", instanceName, operationID))
-	}
-	rowOpID := rawInt(rawMap(rows[0]), "operation_id")
-	if !sameOperationRow(rowOpID, operationID) {
-		return WrapError(op, ErrPermissionDenied,
-			fmt.Sprintf("C2 instance %q belongs to operation %d, not the pinned operation %d", instanceName, rowOpID, operationID))
-	}
 	return nil
 }
 
@@ -247,17 +193,6 @@ func (c *Client) C2HostFile(ctx context.Context, c2ID int, fileUUID string, host
 
 	if c2ID == 0 || fileUUID == "" || hostURL == "" {
 		return WrapError("C2HostFile", ErrInvalidInput, "C2 profile ID, file UUID, and host URL are required")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "C2HostFile", 0)
-	if err != nil {
-		return err
-	}
-
-	// The hosted file must belong to the current operation. Mythic's v4
-	// webhook enforces this; verify before issuing the mutation as well.
-	if err := c.verifyFileOperation(ctx, "C2HostFile", fileUUID, operationID); err != nil {
-		return err
 	}
 
 	var mutation struct {
@@ -273,7 +208,7 @@ func (c *Client) C2HostFile(ctx context.Context, c2ID int, fileUUID string, host
 		"host_url":  hostURL,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("C2HostFile", err, "failed to host file via C2 profile")
 	}
@@ -291,17 +226,15 @@ func (c *Client) C2HostFile(ctx context.Context, c2ID int, fileUUID string, host
 // If identifier is already a payload UUID it is returned as-is. Otherwise it
 // is treated as a C2 profile name and the most recent payload using that
 // profile is selected. profileFound reports whether the profile exists.
-func (c *Client) resolveC2PayloadUUID(ctx context.Context, identifier string, operationID int) (payloadUUID string, profileFound bool, err error) {
-	query := `query VerifyC2Payload($uuid: String!, $operation_id: Int!) {
-		payload(where: {uuid: {_eq: $uuid}, operation_id: {_eq: $operation_id}}, limit: 1) {
+func (c *Client) resolveC2PayloadUUID(ctx context.Context, identifier string) (payloadUUID string, profileFound bool, err error) {
+	query := `query VerifyC2Payload($uuid: String!) {
+		payload(where: {uuid: {_eq: $uuid}}, limit: 1) {
 			uuid
-			operation_id
 		}
 	}`
 	if _, parseErr := uuid.Parse(identifier); parseErr == nil {
 		result, verifyErr := c.ExecuteRawGraphQL(ctx, query, map[string]interface{}{
-			"uuid":         identifier,
-			"operation_id": operationID,
+			"uuid": identifier,
 		})
 		if verifyErr != nil {
 			return "", false, verifyErr
@@ -310,27 +243,22 @@ func (c *Client) resolveC2PayloadUUID(ctx context.Context, identifier string, op
 		if len(payloads) == 0 {
 			return "", false, ErrNotFound
 		}
-		if !sameOperationRow(rawInt(rawMap(payloads[0]), "operation_id"), operationID) {
-			return "", false, ErrPermissionDenied
-		}
 		return identifier, true, nil
 	}
 
-	resolveQuery := `query ResolveC2ProfilePayload($name: String!, $operation_id: Int!) {
+	resolveQuery := `query ResolveC2ProfilePayload($name: String!) {
 		c2profile(where: {name: {_eq: $name}, deleted: {_eq: false}}, limit: 1) {
 			name
-			payloadc2profiles(where: {payload: {operation_id: {_eq: $operation_id}}}, order_by: {payload_id: desc}, limit: 1) {
+			payloadc2profiles(order_by: {payload_id: desc}, limit: 1) {
 				payload {
 					uuid
-					operation_id
 				}
 			}
 		}
 	}`
 
 	result, err := c.ExecuteRawGraphQL(ctx, resolveQuery, map[string]interface{}{
-		"name":         identifier,
-		"operation_id": operationID,
+		"name": identifier,
 	})
 	if err != nil {
 		return "", false, err
@@ -345,9 +273,6 @@ func (c *Client) resolveC2PayloadUUID(ctx context.Context, identifier string, op
 	if len(payloadLinks) > 0 {
 		link := rawMap(payloadLinks[0])
 		payload := rawMap(link["payload"])
-		if !sameOperationRow(rawInt(payload, "operation_id"), operationID) {
-			return "", true, ErrPermissionDenied
-		}
 		if id := rawString(payload, "uuid"); id != "" {
 			return id, true, nil
 		}
@@ -368,12 +293,7 @@ func (c *Client) C2SampleMessage(ctx context.Context, profileName string) (*type
 		return nil, WrapError("C2SampleMessage", ErrInvalidInput, "profile name is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "C2SampleMessage", 0)
-	if err != nil {
-		return nil, err
-	}
-
-	payloadUUID, profileFound, err := c.resolveC2PayloadUUID(ctx, profileName, operationID)
+	payloadUUID, profileFound, err := c.resolveC2PayloadUUID(ctx, profileName)
 	if err != nil {
 		return nil, WrapError("C2SampleMessage", err, "failed to resolve payload for C2 profile")
 	}
@@ -430,12 +350,7 @@ func (c *Client) C2GetIOC(ctx context.Context, profileName string) (*types.C2IOC
 		return nil, WrapError("C2GetIOC", ErrInvalidInput, "profile name is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "C2GetIOC", 0)
-	if err != nil {
-		return nil, err
-	}
-
-	payloadUUID, profileFound, err := c.resolveC2PayloadUUID(ctx, profileName, operationID)
+	payloadUUID, profileFound, err := c.resolveC2PayloadUUID(ctx, profileName)
 	if err != nil {
 		return nil, WrapError("C2GetIOC", err, "failed to resolve payload for C2 profile")
 	}

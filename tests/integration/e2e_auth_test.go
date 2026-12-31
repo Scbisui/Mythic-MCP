@@ -50,7 +50,7 @@ func TestE2E_Auth_LoginLogout(t *testing.T) {
 
 		t.Run("GetCurrentUser", func(t *testing.T) {
 			operationID := setup.OperationID
-			require.NotZero(t, operationID, "current operation ID must be known")
+			require.NotZero(t, operationID, "test operation ID must be known")
 			result, err := setup.CallMCPTool("mythic_get_current_user", nil)
 			require.NoError(t, err)
 			meta := requireMetadataMap(t, result, "mythic_get_current_user")
@@ -62,7 +62,7 @@ func TestE2E_Auth_LoginLogout(t *testing.T) {
 			require.NotNil(t, opMap, "current_operation should be present")
 			assert.Equal(t, setup.OperationName, mapString(opMap, "name"))
 			assert.Equal(t, operationID, mapInt(opMap, "id"),
-				"mythic_get_current_user operation_id must match current operation")
+				"mythic_get_current_user operation_id should match the session operation")
 			logEvidence(t, "mythic_get_current_user",
 				"auth_mode", e2eAuthModeTokenOnly,
 				"user_id", mapGet(meta, "id"),
@@ -71,7 +71,7 @@ func TestE2E_Auth_LoginLogout(t *testing.T) {
 				"active", mapGet(meta, "active"),
 				"operator_id", mapGet(meta, "id"),
 				"operation_id", mapGet(opMap, "id"),
-				"pinned_operation_id", operationID,
+				"session_operation_id", operationID,
 				"operation_name", mapString(opMap, "name"),
 				"operation_complete", mapGet(opMap, "complete"))
 		})
@@ -95,7 +95,7 @@ func TestE2E_Auth_LoginLogout(t *testing.T) {
 				"rejected", true,
 				"session_username", username,
 				"operation_id", mapGet(opMap, "id"),
-				"pinned_operation_id", setup.OperationID)
+				"session_operation_id", setup.OperationID)
 		})
 
 		t.Run("IsAuthenticatedAfterRejectedLogout", func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestE2E_Auth_LoginLogout(t *testing.T) {
 		require.NotNil(t, opMap, "current_operation should be present")
 		assert.Equal(t, setup.OperationName, mapString(opMap, "name"))
 		assert.Equal(t, operationID, mapInt(opMap, "id"),
-			"mythic_get_current_user operation_id must match current operation")
+			"mythic_get_current_user operation_id should match the session operation")
 		logEvidence(t, "mythic_get_current_user",
 			"user_id", mapGet(meta, "id"),
 			"username", username,
@@ -157,7 +157,7 @@ func TestE2E_Auth_LoginLogout(t *testing.T) {
 			"active", mapGet(meta, "active"),
 			"operator_id", mapGet(meta, "id"),
 			"operation_id", mapGet(opMap, "id"),
-			"pinned_operation_id", operationID,
+			"session_operation_id", operationID,
 			"operation_name", mapString(opMap, "name"),
 			"operation_complete", mapGet(opMap, "complete"))
 	})
@@ -226,7 +226,7 @@ func TestE2E_Auth_APITokens(t *testing.T) {
 		assert.NotEmpty(t, scopes, "created token should report scopes")
 		assert.Equal(t, tokenName, mapString(meta, "name"))
 		assert.Equal(t, operationID, mapInt(meta, "operation_id"),
-			"created API token must be bound to the current operation")
+			"created API token should be bound to the session operation")
 		logEvidence(t, "mythic_create_api_token",
 			"auth_mode", setup.AuthMode,
 			"authenticated_username", setup.AuthenticatedUsername,
@@ -261,7 +261,7 @@ func TestE2E_Auth_TokenOnlyServerWorksWithoutLogin(t *testing.T) {
 		require.Equal(t, e2eAuthModeTokenOnly, setup.AuthMode,
 			"API token E2E setup must run in token-only mode")
 		operationID := setup.OperationID
-		require.NotZero(t, operationID, "current operation ID must be known")
+		require.NotZero(t, operationID, "test operation ID must be known")
 		require.NotEmpty(t, setup.AuthenticatedUsername, "token owner username must be known from whoami")
 
 		me, err := setup.MythicClient.GetMe(setup.Ctx)
@@ -276,7 +276,7 @@ func TestE2E_Auth_TokenOnlyServerWorksWithoutLogin(t *testing.T) {
 			"username", me.Username,
 			"admin", me.Admin,
 			"operation_id", me.CurrentOperation.ID,
-			"pinned_operation_id", operationID,
+			"session_operation_id", operationID,
 			"operation_name", me.CurrentOperation.Name)
 
 		userResult, err := setup.CallMCPTool("mythic_get_current_user", nil)
@@ -287,13 +287,13 @@ func TestE2E_Auth_TokenOnlyServerWorksWithoutLogin(t *testing.T) {
 		require.NotNil(t, opMap, "token-only current_operation should be present")
 		assert.Equal(t, setup.OperationName, mapString(opMap, "name"))
 		assert.Equal(t, operationID, mapInt(opMap, "id"),
-			"token-only current user operation_id must match current operation")
+			"token-only current user operation_id should match the session operation")
 		logEvidence(t, "mythic_get_current_user",
 			"auth_mode", e2eAuthModeTokenOnly,
 			"user_id", mapGet(userMeta, "id"),
 			"username", mapString(userMeta, "username"),
 			"operation_id", mapGet(opMap, "id"),
-			"pinned_operation_id", operationID,
+			"session_operation_id", operationID,
 			"operation_name", mapString(opMap, "name"))
 
 		authResult, err := setup.CallMCPTool("mythic_is_authenticated", nil)
@@ -323,23 +323,29 @@ func TestE2E_Auth_TokenOnlyServerWorksWithoutLogin(t *testing.T) {
 			"after_rejected_login_username", mapString(againMeta, "username"),
 			"operation_id", mapGet(againOpMap, "id"))
 
-		// A scoped data tool must work on the token-only server and return only
-		// rows in the current operation.
+		// A scoped data tool must work on the token-only server.
 		hostsResult, err := setup.CallMCPTool("mythic_get_hosts", map[string]interface{}{})
 		require.NoError(t, err)
 		hosts := requireContentList(t, hostsResult, "mythic_get_hosts(token-only)")
-		requireItemsScopedToOperation(t, "mythic_get_hosts", hosts, operationID, "token_only_primary_hosts")
+		requireItemsInOperation(t, "mythic_get_hosts", hosts, operationID, "token_only_primary_hosts")
 		logEvidence(t, "mythic_get_hosts",
 			"auth_mode", e2eAuthModeTokenOnly,
 			"operation_id", operationID,
-			"pinned_operation_id", operationID,
+			"session_operation_id", operationID,
 			"count", len(hosts))
 
-		// An explicit mismatched operation_id must be rejected by the current-operation boundary without querying Mythic.
-		_, mismatchErr := setup.CallMCPTool("mythic_get_hosts", map[string]interface{}{
-			"operation_id": operationID + 1,
+		// An explicit operation_id within the token's bound operation is
+		// accepted and forwarded to Mythic.
+		explicitResult, err := setup.CallMCPTool("mythic_get_hosts", map[string]interface{}{
+			"operation_id": operationID,
 		})
-		requireToolError(t, "mythic_get_hosts(token-only mismatch)", mismatchErr, "permission_denied")
+		require.NoError(t, err)
+		explicitHosts := requireContentList(t, explicitResult, "mythic_get_hosts(token-only explicit operation_id)")
+		requireItemsInOperation(t, "mythic_get_hosts", explicitHosts, operationID, "token_only_explicit_operation")
+		logEvidence(t, "mythic_get_hosts",
+			"auth_mode", e2eAuthModeTokenOnly,
+			"requested_operation_id", operationID,
+			"count", len(explicitHosts))
 		return
 	}
 
@@ -359,7 +365,7 @@ func TestE2E_Auth_TokenOnlyServerWorksWithoutLogin(t *testing.T) {
 		"username", me.Username,
 		"admin", me.Admin,
 		"operation_id", me.CurrentOperation.ID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"operation_name", me.CurrentOperation.Name)
 
 	var tokenID int
@@ -392,7 +398,7 @@ func TestE2E_Auth_TokenOnlyServerWorksWithoutLogin(t *testing.T) {
 	tokenID = int(idFloat)
 	scopes, _ := meta["scopes"].([]interface{})
 	assert.Equal(t, operationID, mapInt(meta, "operation_id"),
-		"created API token must be bound to the current operation")
+		"created API token should be bound to the session operation")
 	logEvidence(t, "mythic_create_api_token",
 		"token_id", tokenID,
 		"name", mapString(meta, "name"),
@@ -414,13 +420,13 @@ func TestE2E_Auth_TokenOnlyServerWorksWithoutLogin(t *testing.T) {
 	require.NotNil(t, opMap, "token-only current_operation should be present")
 	assert.Equal(t, setup.OperationName, mapString(opMap, "name"))
 	assert.Equal(t, operationID, mapInt(opMap, "id"),
-		"token-only current user operation_id must match current operation")
+		"token-only current user operation_id should match the session operation")
 	logEvidence(t, "mythic_get_current_user",
 		"auth_mode", "token_only",
 		"user_id", mapGet(readMeta, "id"),
 		"username", mapString(readMeta, "username"),
 		"operation_id", mapGet(opMap, "id"),
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"operation_name", mapString(opMap, "name"))
 
 	// In token mode the session is authenticated lazily by the first call, so
@@ -452,23 +458,29 @@ func TestE2E_Auth_TokenOnlyServerWorksWithoutLogin(t *testing.T) {
 		"after_rejected_login_username", mapString(againMeta, "username"),
 		"operation_id", mapGet(againOpMap, "id"))
 
-	// A scoped data tool must work on the token-only server and return only
-	// rows in the current operation.
+	// A scoped data tool must work on the token-only server.
 	hostsResult, err := tokenSetup.CallMCPTool("mythic_get_hosts", map[string]interface{}{})
 	require.NoError(t, err)
 	hosts := requireContentList(t, hostsResult, "mythic_get_hosts(token-only)")
-	requireItemsScopedToOperation(t, "mythic_get_hosts", hosts, operationID, "token_only_hosts")
+	requireItemsInOperation(t, "mythic_get_hosts", hosts, operationID, "token_only_hosts")
 	logEvidence(t, "mythic_get_hosts",
 		"auth_mode", "token_only",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"count", len(hosts))
 
-	// An explicit mismatched operation_id must be rejected by the current-operation boundary without querying Mythic.
-	_, mismatchErr := tokenSetup.CallMCPTool("mythic_get_hosts", map[string]interface{}{
-		"operation_id": operationID + 1,
+	// An explicit operation_id within the token's bound operation is accepted
+	// and forwarded to Mythic.
+	explicitResult, err := tokenSetup.CallMCPTool("mythic_get_hosts", map[string]interface{}{
+		"operation_id": operationID,
 	})
-	requireToolError(t, "mythic_get_hosts(token-only mismatch)", mismatchErr, "permission_denied")
+	require.NoError(t, err)
+	explicitHosts := requireContentList(t, explicitResult, "mythic_get_hosts(token-only explicit operation_id)")
+	requireItemsInOperation(t, "mythic_get_hosts", explicitHosts, operationID, "token_only_explicit_operation")
+	logEvidence(t, "mythic_get_hosts",
+		"auth_mode", "token_only",
+		"requested_operation_id", operationID,
+		"count", len(explicitHosts))
 
 	// Revoke the token through the original authenticated session.
 	delResult, err := setup.CallMCPTool("mythic_delete_api_token", map[string]interface{}{
@@ -514,7 +526,7 @@ func TestE2E_Auth_RefreshToken(t *testing.T) {
 				"rejected", true,
 				"after_refresh_username", username,
 				"operation_id", mapGet(opMap, "id"),
-				"pinned_operation_id", setup.OperationID)
+				"session_operation_id", setup.OperationID)
 		})
 		return
 	}
@@ -550,7 +562,7 @@ func TestE2E_Auth_RefreshToken(t *testing.T) {
 		logEvidence(t, "mythic_get_current_user",
 			"after_refresh_username", username,
 			"operation_id", mapGet(opMap, "id"),
-			"pinned_operation_id", operationID)
+			"session_operation_id", operationID)
 	})
 }
 

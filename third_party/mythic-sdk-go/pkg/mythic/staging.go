@@ -69,17 +69,10 @@ func (c *Client) GetStagingInfo(ctx context.Context) ([]*types.StagingInfo, erro
 			Active         bool   `graphql:"active"`
 			Deleted        bool   `graphql:"deleted"`
 			OperatorID     int    `graphql:"operator_id"`
-		} `graphql:"staginginfo(where: {operation_id: {_eq: $operation_id}, deleted: {_eq: false}}, order_by: {creation_time: desc})"`
+		} `graphql:"staginginfo(where: {deleted: {_eq: false}}, order_by: {creation_time: desc})"`
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetStagingInfo", 0)
-	if err != nil {
-		return nil, err
-	}
-
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
+	variables := map[string]interface{}{}
 
 	if err := c.executeQuery(ctx, &query, variables); err != nil {
 		return nil, WrapError("GetStagingInfo", err, "failed to get staging info")
@@ -88,9 +81,6 @@ func (c *Client) GetStagingInfo(ctx context.Context) ([]*types.StagingInfo, erro
 	// Convert to types.StagingInfo
 	result := make([]*types.StagingInfo, 0, len(query.StagingInfo))
 	for _, s := range query.StagingInfo {
-		if !sameOperationRow(s.OperationID, operationID) {
-			continue
-		}
 		result = append(result, &types.StagingInfo{
 			ID:             s.ID,
 			PayloadID:      s.PayloadID,

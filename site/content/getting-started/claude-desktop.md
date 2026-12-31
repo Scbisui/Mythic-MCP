@@ -34,10 +34,10 @@ is needed.
 
 !!! note "Username/password alternative"
     Omit `MYTHIC_API_TOKEN` and optionally set `MYTHIC_USERNAME` /
-    `MYTHIC_PASSWORD` (or call `mythic_login` from the client). Operation
-    access and isolation are enforced by Mythic platform permissions and
-    scopes; the server operates in the authenticated session's current Mythic
-    operation.
+    `MYTHIC_PASSWORD` (or call `mythic_login` from the client). Mythic
+    platform permissions and scopes govern operation access, including
+    multiple operations assigned to the user; the MCP server does not enforce
+    operation permissions locally.
 
 ## Streamable HTTP mode (remote server)
 

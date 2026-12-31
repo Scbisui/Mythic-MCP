@@ -59,12 +59,12 @@ func TestE2E_Hosts_GetHosts(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_hosts")
 	require.NotEmpty(t, content, "expected hosts in operation %d", operationID)
-	requireItemsScopedToOperation(t, "mythic_get_hosts", content, operationID, "hosts_list")
+	requireItemsInOperation(t, "mythic_get_hosts", content, operationID, "hosts_list")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.NotZero(t, mapInt(first, "id"))
 	assert.Equal(t, operationID, mapInt(first, "operation_id"))
-	logEvidence(t, "mythic_get_hosts", append([]any{"count", len(content), "requested_operation_id", operationID, "pinned_operation_id", operationID}, hostEvidenceFields(first)...)...)
+	logEvidence(t, "mythic_get_hosts", append([]any{"count", len(content), "requested_operation_id", operationID, "session_operation_id", operationID}, hostEvidenceFields(first)...)...)
 }
 
 // TestE2E_Hosts_GetHostByID tests getting a specific host by ID
@@ -85,7 +85,7 @@ func TestE2E_Hosts_GetHostByID(t *testing.T) {
 	assert.Equal(t, host.ID, mapInt(meta, "id"))
 	assert.Equal(t, host.Hostname, mapString(meta, "host"))
 	assert.Equal(t, operationID, mapInt(meta, "operation_id"))
-	logEvidence(t, "mythic_get_host_by_id", append([]any{"pinned_operation_id", operationID}, hostEvidenceFields(meta)...)...)
+	logEvidence(t, "mythic_get_host_by_id", append([]any{"session_operation_id", operationID}, hostEvidenceFields(meta)...)...)
 }
 
 // TestE2E_Hosts_GetHostByHostname tests getting a host by hostname
@@ -129,10 +129,10 @@ func TestE2E_Hosts_GetHostNetworkMap(t *testing.T) {
 	hosts := mapSlice(meta, "hosts")
 	connections := mapSlice(meta, "connections")
 	require.NotEmpty(t, hosts, "network map should include hosts")
-	requireItemsScopedToOperation(t, "mythic_get_host_network_map", hosts, operationID, "network_map_hosts")
+	requireItemsInOperation(t, "mythic_get_host_network_map", hosts, operationID, "network_map_hosts")
 	logEvidence(t, "mythic_get_host_network_map",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"hosts", len(hosts),
 		"connections", len(connections),
 		"metadata_keys", func() []string {
@@ -161,14 +161,14 @@ func TestE2E_Hosts_GetCallbacksForHost(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_callbacks_for_host")
 	require.NotEmpty(t, content, "selected host %s should have callbacks", host.Hostname)
-	requireItemsScopedToOperation(t, "mythic_get_callbacks_for_host", content, operationID, "callbacks_for_host")
+	requireItemsWithOperationID(t, "mythic_get_callbacks_for_host", content, operationID, "callbacks_for_host")
 	first := itemMap(content, 0)
 	require.NotNil(t, first)
 	assert.Equal(t, host.Hostname, mapString(first, "host"))
 	assert.Equal(t, operationID, mapInt(first, "operation_id"))
 	logEvidence(t, "mythic_get_callbacks_for_host",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"hostname", host.Hostname,
 		"count", len(content),
 		"first_display_id", mapInt(first, "display_id"),
@@ -195,13 +195,6 @@ func TestE2E_Hosts_ErrorHandling(t *testing.T) {
 		"hostname": "nonexistent-host-12345",
 	})
 	assertToolError(t, "mythic_get_callbacks_for_host", err, "not_found")
-
-	// A mismatched operation ID must be rejected by the current-operation
-	// boundary rather than queried against another operation.
-	_, err = setup.CallMCPTool("mythic_get_hosts", map[string]interface{}{
-		"operation_id": 999999,
-	})
-	assertToolError(t, "mythic_get_hosts", err, "permission_denied")
 }
 
 // TestE2E_Hosts_FullWorkflow tests complete host workflow

@@ -29,23 +29,51 @@ func parseTimestamp(ts string) (time.Time, error) {
 	return time.Time{}, lastErr
 }
 
-// GetArtifacts retrieves all artifacts (IOCs) for the current operation.
+// GetArtifacts retrieves all artifacts (IOCs).
 func (c *Client) GetArtifacts(ctx context.Context) ([]*types.Artifact, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
 	}
 
-	// Use current operation if set
-	operationID, err := c.resolveOperationFor(ctx, "GetArtifacts", 0)
-	if err != nil {
-		return nil, err
+	var query struct {
+		TaskArtifact []struct {
+			ID           int    `graphql:"id"`
+			Artifact     string `graphql:"artifact_text"`
+			BaseArtifact string `graphql:"base_artifact"`
+			Host         string `graphql:"host"`
+			OperationID  int    `graphql:"operation_id"`
+			TaskID       *int   `graphql:"task_id"`
+			Timestamp    string `graphql:"timestamp"`
+		} `graphql:"taskartifact(order_by: {timestamp: desc})"`
 	}
 
-	return c.GetArtifactsByOperation(ctx, operationID)
+	err := c.executeQuery(ctx, &query, nil)
+	if err != nil {
+		return nil, WrapError("GetArtifacts", err, "failed to query artifacts")
+	}
+
+	artifacts := make([]*types.Artifact, len(query.TaskArtifact))
+	for i, a := range query.TaskArtifact {
+		ts, err := parseTimestamp(a.Timestamp)
+		if err != nil {
+			return nil, WrapError("GetArtifacts", err, "failed to parse timestamp")
+		}
+
+		artifacts[i] = &types.Artifact{
+			ID:           a.ID,
+			Artifact:     a.Artifact,
+			BaseArtifact: a.BaseArtifact,
+			Host:         a.Host,
+			OperationID:  a.OperationID,
+			TaskID:       a.TaskID,
+			Timestamp:    ts,
+		}
+	}
+
+	return artifacts, nil
 }
 
 // GetArtifactsByOperation retrieves all artifacts for a specific operation.
-// A nonzero operationID must match the client's pinned/current operation.
 func (c *Client) GetArtifactsByOperation(ctx context.Context, operationID int) ([]*types.Artifact, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -77,17 +105,14 @@ func (c *Client) GetArtifactsByOperation(ctx context.Context, operationID int) (
 		return nil, WrapError("GetArtifactsByOperation", err, "failed to query artifacts")
 	}
 
-	artifacts := make([]*types.Artifact, 0, len(query.TaskArtifact))
-	for _, a := range query.TaskArtifact {
-		if !sameOperationRow(a.OperationID, operationID) {
-			continue
-		}
+	artifacts := make([]*types.Artifact, len(query.TaskArtifact))
+	for i, a := range query.TaskArtifact {
 		ts, err := parseTimestamp(a.Timestamp)
 		if err != nil {
 			return nil, WrapError("GetArtifactsByOperation", err, "failed to parse timestamp")
 		}
 
-		artifacts = append(artifacts, &types.Artifact{
+		artifacts[i] = &types.Artifact{
 			ID:           a.ID,
 			Artifact:     a.Artifact,
 			BaseArtifact: a.BaseArtifact,
@@ -95,7 +120,7 @@ func (c *Client) GetArtifactsByOperation(ctx context.Context, operationID int) (
 			OperationID:  a.OperationID,
 			TaskID:       a.TaskID,
 			Timestamp:    ts,
-		})
+		}
 	}
 
 	return artifacts, nil
@@ -109,17 +134,6 @@ func (c *Client) CreateArtifact(ctx context.Context, req *types.CreateArtifactRe
 
 	if req == nil || req.Artifact == "" {
 		return nil, WrapError("CreateArtifact", ErrInvalidInput, "artifact value is required")
-	}
-
-	// Creation is scoped to the pinned/current operation.
-	operationID, err := c.resolveOperationFor(ctx, "CreateArtifact", 0)
-	if err != nil {
-		return nil, err
-	}
-	if req.TaskID != nil && *req.TaskID > 0 {
-		if err := c.verifyTaskDisplayOperation(ctx, "CreateArtifact", *req.TaskID, operationID); err != nil {
-			return nil, err
-		}
 	}
 
 	var mutation struct {
@@ -153,7 +167,7 @@ func (c *Client) CreateArtifact(ctx context.Context, req *types.CreateArtifactRe
 		"task_display_id": taskID,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return nil, WrapError("CreateArtifact", err, "failed to create artifact")
 	}
@@ -166,8 +180,7 @@ func (c *Client) CreateArtifact(ctx context.Context, req *types.CreateArtifactRe
 	return c.GetArtifactByID(ctx, mutation.CreateArtifact.ArtifactID)
 }
 
-// GetArtifactByID retrieves a specific artifact by ID within the current
-// operation.
+// GetArtifactByID retrieves a specific artifact by ID.
 func (c *Client) GetArtifactByID(ctx context.Context, artifactID int) (*types.Artifact, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -175,11 +188,6 @@ func (c *Client) GetArtifactByID(ctx context.Context, artifactID int) (*types.Ar
 
 	if artifactID == 0 {
 		return nil, WrapError("GetArtifactByID", ErrInvalidInput, "artifact ID is required")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetArtifactByID", 0)
-	if err != nil {
-		return nil, err
 	}
 
 	var query struct {
@@ -191,15 +199,14 @@ func (c *Client) GetArtifactByID(ctx context.Context, artifactID int) (*types.Ar
 			OperationID  int    `graphql:"operation_id"`
 			TaskID       *int   `graphql:"task_id"`
 			Timestamp    string `graphql:"timestamp"`
-		} `graphql:"taskartifact(where: {id: {_eq: $artifact_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"taskartifact(where: {id: {_eq: $artifact_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"artifact_id":  artifactID,
-		"operation_id": operationID,
+		"artifact_id": artifactID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetArtifactByID", err, "failed to query artifact")
 	}
@@ -209,9 +216,6 @@ func (c *Client) GetArtifactByID(ctx context.Context, artifactID int) (*types.Ar
 	}
 
 	a := query.TaskArtifact[0]
-	if err := rejectCrossOperationRow("GetArtifactByID", a.OperationID, operationID, "artifact"); err != nil {
-		return nil, err
-	}
 	ts, err := parseTimestamp(a.Timestamp)
 	if err != nil {
 		return nil, WrapError("GetArtifactByID", err, "failed to parse timestamp")
@@ -242,29 +246,18 @@ func (c *Client) UpdateArtifact(ctx context.Context, req *types.UpdateArtifactRe
 		return nil, WrapError("UpdateArtifact", ErrInvalidInput, "no fields to update")
 	}
 
-	// Verify the artifact belongs to the pinned/current operation before
-	// mutating it.
-	operationID, err := c.resolveOperationFor(ctx, "UpdateArtifact", 0)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := c.GetArtifactByID(ctx, req.ID); err != nil {
-		return nil, WrapError("UpdateArtifact", err, "failed to verify artifact operation")
-	}
-
 	var mutation struct {
 		UpdateTaskArtifact struct {
 			Affected int `graphql:"affected_rows"`
-		} `graphql:"update_taskartifact(where: {id: {_eq: $artifact_id}, operation_id: {_eq: $operation_id}}, _set: {host: $host})"`
+		} `graphql:"update_taskartifact(where: {id: {_eq: $artifact_id}}, _set: {host: $host})"`
 	}
 
 	variables := map[string]interface{}{
-		"artifact_id":  req.ID,
-		"operation_id": operationID,
-		"host":         *req.Host,
+		"artifact_id": req.ID,
+		"host":        *req.Host,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return nil, WrapError("UpdateArtifact", err, "failed to update artifact")
 	}
@@ -289,24 +282,15 @@ func (c *Client) DeleteArtifact(ctx context.Context, artifactID int) error {
 		return WrapError("DeleteArtifact", ErrInvalidInput, "artifact ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "DeleteArtifact", 0)
-	if err != nil {
-		return err
-	}
-	if _, err := c.GetArtifactByID(ctx, artifactID); err != nil {
-		return WrapError("DeleteArtifact", err, "failed to verify artifact operation")
-	}
-
 	// Soft delete: mark artifact as resolved (cleaned up)
 	result, err := c.ExecuteRawGraphQL(ctx, `
-		mutation DeleteArtifact($artifact_id: Int!, $operation_id: Int!) {
-			update_taskartifact(where: {id: {_eq: $artifact_id}, operation_id: {_eq: $operation_id}}, _set: {resolved: true, needs_cleanup: false}) {
+		mutation DeleteArtifact($artifact_id: Int!) {
+			update_taskartifact(where: {id: {_eq: $artifact_id}}, _set: {resolved: true, needs_cleanup: false}) {
 				affected_rows
 			}
 		}
 	`, map[string]interface{}{
-		"artifact_id":  artifactID,
-		"operation_id": operationID,
+		"artifact_id": artifactID,
 	})
 	if err != nil {
 		return WrapError("DeleteArtifact", err, "failed to delete artifact")
@@ -332,12 +316,6 @@ func (c *Client) GetArtifactsByHost(ctx context.Context, host string) ([]*types.
 		return nil, WrapError("GetArtifactsByHost", ErrInvalidInput, "host is required")
 	}
 
-	// Use current operation
-	operationID, err := c.resolveOperationFor(ctx, "GetArtifactsByHost", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		TaskArtifact []struct {
 			ID           int    `graphql:"id"`
@@ -347,30 +325,26 @@ func (c *Client) GetArtifactsByHost(ctx context.Context, host string) ([]*types.
 			OperationID  int    `graphql:"operation_id"`
 			TaskID       *int   `graphql:"task_id"`
 			Timestamp    string `graphql:"timestamp"`
-		} `graphql:"taskartifact(where: {operation_id: {_eq: $operation_id}, host: {_eq: $host}}, order_by: {timestamp: desc})"`
+		} `graphql:"taskartifact(where: {host: {_eq: $host}}, order_by: {timestamp: desc})"`
 	}
 
 	variables := map[string]interface{}{
-		"operation_id": operationID,
-		"host":         host,
+		"host": host,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetArtifactsByHost", err, "failed to query artifacts")
 	}
 
-	artifacts := make([]*types.Artifact, 0, len(query.TaskArtifact))
-	for _, a := range query.TaskArtifact {
-		if !sameOperationRow(a.OperationID, operationID) {
-			continue
-		}
+	artifacts := make([]*types.Artifact, len(query.TaskArtifact))
+	for i, a := range query.TaskArtifact {
 		ts, err := parseTimestamp(a.Timestamp)
 		if err != nil {
 			return nil, WrapError("GetArtifactsByHost", err, "failed to parse timestamp")
 		}
 
-		artifacts = append(artifacts, &types.Artifact{
+		artifacts[i] = &types.Artifact{
 			ID:           a.ID,
 			Artifact:     a.Artifact,
 			BaseArtifact: a.BaseArtifact,
@@ -378,7 +352,7 @@ func (c *Client) GetArtifactsByHost(ctx context.Context, host string) ([]*types.
 			OperationID:  a.OperationID,
 			TaskID:       a.TaskID,
 			Timestamp:    ts,
-		})
+		}
 	}
 
 	return artifacts, nil
@@ -395,11 +369,6 @@ func (c *Client) GetArtifactsByType(ctx context.Context, artifactType string) ([
 		return nil, WrapError("GetArtifactsByType", ErrInvalidInput, "artifact type is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetArtifactsByType", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		TaskArtifact []struct {
 			ID           int    `graphql:"id"`
@@ -409,30 +378,26 @@ func (c *Client) GetArtifactsByType(ctx context.Context, artifactType string) ([
 			OperationID  int    `graphql:"operation_id"`
 			TaskID       *int   `graphql:"task_id"`
 			Timestamp    string `graphql:"timestamp"`
-		} `graphql:"taskartifact(where: {operation_id: {_eq: $operation_id}, base_artifact: {_ilike: $base_artifact}}, order_by: {timestamp: desc})"`
+		} `graphql:"taskartifact(where: {base_artifact: {_ilike: $base_artifact}}, order_by: {timestamp: desc})"`
 	}
 
 	variables := map[string]interface{}{
-		"operation_id":  operationID,
 		"base_artifact": "%" + artifactType + "%",
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetArtifactsByType", err, "failed to query artifacts by type")
 	}
 
-	artifacts := make([]*types.Artifact, 0, len(query.TaskArtifact))
-	for _, a := range query.TaskArtifact {
-		if !sameOperationRow(a.OperationID, operationID) {
-			continue
-		}
+	artifacts := make([]*types.Artifact, len(query.TaskArtifact))
+	for i, a := range query.TaskArtifact {
 		ts, err := parseTimestamp(a.Timestamp)
 		if err != nil {
 			return nil, WrapError("GetArtifactsByType", err, "failed to parse timestamp")
 		}
 
-		artifacts = append(artifacts, &types.Artifact{
+		artifacts[i] = &types.Artifact{
 			ID:           a.ID,
 			Artifact:     a.Artifact,
 			BaseArtifact: a.BaseArtifact,
@@ -440,7 +405,7 @@ func (c *Client) GetArtifactsByType(ctx context.Context, artifactType string) ([
 			OperationID:  a.OperationID,
 			TaskID:       a.TaskID,
 			Timestamp:    ts,
-		})
+		}
 	}
 
 	return artifacts, nil

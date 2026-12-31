@@ -40,14 +40,6 @@ func (c *Client) GetResponsesByTask(ctx context.Context, taskID int) ([]*types.R
 		return nil, WrapError("GetResponsesByTask", ErrInvalidInput, "task ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetResponsesByTask", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyTaskOperation(ctx, "GetResponsesByTask", taskID, operationID); err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Response []struct {
 			ID             int    `graphql:"id"`
@@ -56,38 +48,34 @@ func (c *Client) GetResponsesByTask(ctx context.Context, taskID int) ([]*types.R
 			TaskID         int    `graphql:"task_id"`
 			OperationID    int    `graphql:"operation_id"`
 			SequenceNumber *int   `graphql:"sequence_number"`
-		} `graphql:"response(where: {task_id: {_eq: $task_id}, operation_id: {_eq: $operation_id}}, order_by: {id: asc})"`
+		} `graphql:"response(where: {task_id: {_eq: $task_id}}, order_by: {id: asc})"`
 	}
 
 	variables := map[string]interface{}{
-		"task_id":      taskID,
-		"operation_id": operationID,
+		"task_id": taskID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetResponsesByTask", err, "failed to query responses")
 	}
 
-	responses := make([]*types.Response, 0, len(query.Response))
-	for _, resp := range query.Response {
-		if !sameOperationRow(resp.OperationID, operationID) {
-			continue
-		}
+	responses := make([]*types.Response, len(query.Response))
+	for i, resp := range query.Response {
 		// Parse timestamp - Mythic v3.4.20 returns timestamps without timezone
 		timestamp, err := parseTimestamp(resp.Timestamp)
 		if err != nil {
 			timestamp = time.Time{}
 		}
 
-		responses = append(responses, &types.Response{
+		responses[i] = &types.Response{
 			ID:             resp.ID,
 			Response:       resp.Response,
 			Timestamp:      timestamp,
 			TaskID:         resp.TaskID,
 			OperationID:    resp.OperationID,
 			SequenceNumber: resp.SequenceNumber,
-		})
+		}
 	}
 
 	return responses, nil
@@ -119,11 +107,6 @@ func (c *Client) GetResponseByID(ctx context.Context, responseID int) (*types.Re
 		return nil, WrapError("GetResponseByID", ErrInvalidInput, "response ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetResponseByID", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Response []struct {
 			ID             int    `graphql:"id"`
@@ -138,15 +121,14 @@ func (c *Client) GetResponseByID(ctx context.Context, responseID int) (*types.Re
 				Status      string `graphql:"status"`
 				CallbackID  int    `graphql:"callback_id"`
 			} `graphql:"task"`
-		} `graphql:"response(where: {id: {_eq: $response_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"response(where: {id: {_eq: $response_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"response_id":  responseID,
-		"operation_id": operationID,
+		"response_id": responseID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetResponseByID", err, "failed to query response")
 	}
@@ -156,9 +138,6 @@ func (c *Client) GetResponseByID(ctx context.Context, responseID int) (*types.Re
 	}
 
 	resp := query.Response[0]
-	if err := rejectCrossOperationRow("GetResponseByID", resp.OperationID, operationID, "response"); err != nil {
-		return nil, err
-	}
 	// Parse timestamp - Mythic v3.4.20 returns timestamps without timezone
 	timestamp, err := parseTimestamp(resp.Timestamp)
 	if err != nil {
@@ -214,14 +193,6 @@ func (c *Client) GetResponsesByCallback(ctx context.Context, callbackID int, lim
 		limit = 100 // Default limit
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetResponsesByCallback", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyCallbackOperation(ctx, "GetResponsesByCallback", callbackID, operationID); err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Response []struct {
 			ID             int    `graphql:"id"`
@@ -234,32 +205,28 @@ func (c *Client) GetResponsesByCallback(ctx context.Context, callbackID int, lim
 				ID          int    `graphql:"id"`
 				CommandName string `graphql:"command_name"`
 			} `graphql:"task"`
-		} `graphql:"response(where: {task: {callback_id: {_eq: $callback_id}}, operation_id: {_eq: $operation_id}}, order_by: {timestamp: desc}, limit: $limit)"`
+		} `graphql:"response(where: {task: {callback_id: {_eq: $callback_id}}}, order_by: {timestamp: desc}, limit: $limit)"`
 	}
 
 	variables := map[string]interface{}{
-		"callback_id":  callbackID,
-		"operation_id": operationID,
-		"limit":        limit,
+		"callback_id": callbackID,
+		"limit":       limit,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetResponsesByCallback", err, "failed to query responses")
 	}
 
-	responses := make([]*types.Response, 0, len(query.Response))
-	for _, resp := range query.Response {
-		if !sameOperationRow(resp.OperationID, operationID) {
-			continue
-		}
+	responses := make([]*types.Response, len(query.Response))
+	for i, resp := range query.Response {
 		// Parse timestamp - Mythic v3.4.20 returns timestamps without timezone
 		timestamp, err := parseTimestamp(resp.Timestamp)
 		if err != nil {
 			timestamp = time.Time{}
 		}
 
-		responses = append(responses, &types.Response{
+		responses[i] = &types.Response{
 			ID:             resp.ID,
 			Response:       resp.Response,
 			Timestamp:      timestamp,
@@ -267,7 +234,7 @@ func (c *Client) GetResponsesByCallback(ctx context.Context, callbackID int, lim
 			OperationID:    resp.OperationID,
 			SequenceNumber: resp.SequenceNumber,
 			TaskCommand:    resp.Task.CommandName,
-		})
+		}
 	}
 
 	return responses, nil
@@ -321,19 +288,9 @@ func (c *Client) SearchResponses(ctx context.Context, req *types.ResponseSearchR
 	}
 	req.SetDefaults()
 
-	// Resolve the operation and reject a requested operation that differs from
-	// the pinned/current one.
-	requestedOp := 0
-	if req.OperationID != nil {
-		requestedOp = *req.OperationID
-	}
-	operationID, err := c.resolveOperationFor(ctx, "SearchResponses", requestedOp)
-	if err != nil {
-		return nil, err
-	}
-
 	// Determine which base query to use based on filters
 	var allResponses []*types.Response
+	var err error
 
 	if req.TaskID != nil {
 		// Most specific: search within a single task
@@ -345,13 +302,20 @@ func (c *Client) SearchResponses(ctx context.Context, req *types.ResponseSearchR
 			fetchLimit = 1000
 		}
 		allResponses, err = c.GetResponsesByCallback(ctx, *req.CallbackID, fetchLimit)
-	} else {
-		// Search across the pinned/current operation
+	} else if req.OperationID != nil {
+		// Search across operation
 		fetchLimit := req.Limit * 5
 		if fetchLimit > 1000 {
 			fetchLimit = 1000
 		}
-		allResponses, err = c.GetLatestResponses(ctx, operationID, fetchLimit)
+		allResponses, err = c.GetLatestResponses(ctx, *req.OperationID, fetchLimit)
+	} else {
+		// Default: search current operation
+		fetchLimit := req.Limit * 5
+		if fetchLimit > 1000 {
+			fetchLimit = 1000
+		}
+		allResponses, err = c.GetLatestResponses(ctx, 0, fetchLimit)
 	}
 
 	if err != nil {
@@ -361,9 +325,6 @@ func (c *Client) SearchResponses(ctx context.Context, req *types.ResponseSearchR
 	// Client-side filtering
 	var filtered []*types.Response
 	for _, resp := range allResponses {
-		if !sameOperationRow(resp.OperationID, operationID) {
-			continue
-		}
 		// Text search
 		if req.Query != "" {
 			if !strings.Contains(strings.ToLower(resp.Response), strings.ToLower(req.Query)) {
@@ -429,7 +390,7 @@ func (c *Client) GetLatestResponses(ctx context.Context, operationID int, limit 
 		return nil, err
 	}
 
-	// Use current operation if not specified; reject mismatched explicit op ID.
+	// Use current operation if not specified.
 	operationID, err := c.resolveOperationFor(ctx, "GetLatestResponses", operationID)
 	if err != nil {
 		return nil, err
@@ -471,18 +432,15 @@ func (c *Client) GetLatestResponses(ctx context.Context, operationID int, limit 
 		return nil, WrapError("GetLatestResponses", err, "failed to query latest responses")
 	}
 
-	responses := make([]*types.Response, 0, len(query.Response))
-	for _, resp := range query.Response {
-		if !sameOperationRow(resp.OperationID, operationID) {
-			continue
-		}
+	responses := make([]*types.Response, len(query.Response))
+	for i, resp := range query.Response {
 		// Parse timestamp - Mythic v3.4.20 returns timestamps without timezone
 		timestamp, err := parseTimestamp(resp.Timestamp)
 		if err != nil {
 			timestamp = time.Time{}
 		}
 
-		responses = append(responses, &types.Response{
+		responses[i] = &types.Response{
 			ID:             resp.ID,
 			Response:       resp.Response,
 			Timestamp:      timestamp,
@@ -492,7 +450,7 @@ func (c *Client) GetLatestResponses(ctx context.Context, operationID int, limit 
 			TaskCommand:    resp.Task.CommandName,
 			TaskStatus:     resp.Task.Status,
 			TaskCallbackID: resp.Task.CallbackID,
-		})
+		}
 	}
 
 	return responses, nil
@@ -528,27 +486,20 @@ func (c *Client) GetResponseStatistics(ctx context.Context, taskID int) (*types.
 		return nil, WrapError("GetResponseStatistics", ErrInvalidInput, "task ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetResponseStatistics", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	// First get task details
 	var taskQuery struct {
 		Task []struct {
-			ID          int    `graphql:"id"`
-			Status      string `graphql:"status"`
-			Completed   bool   `graphql:"completed"`
-			OperationID int    `graphql:"operation_id"`
-		} `graphql:"task(where: {id: {_eq: $task_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+			ID        int    `graphql:"id"`
+			Status    string `graphql:"status"`
+			Completed bool   `graphql:"completed"`
+		} `graphql:"task(where: {id: {_eq: $task_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"task_id":      taskID,
-		"operation_id": operationID,
+		"task_id": taskID,
 	}
 
-	err = c.executeQuery(ctx, &taskQuery, variables)
+	err := c.executeQuery(ctx, &taskQuery, variables)
 	if err != nil {
 		return nil, WrapError("GetResponseStatistics", err, "failed to query task")
 	}
@@ -556,18 +507,14 @@ func (c *Client) GetResponseStatistics(ctx context.Context, taskID int) (*types.
 	if len(taskQuery.Task) == 0 {
 		return nil, WrapError("GetResponseStatistics", ErrNotFound, fmt.Sprintf("task %d not found", taskID))
 	}
-	if err := rejectCrossOperationRow("GetResponseStatistics", taskQuery.Task[0].OperationID, operationID, "task"); err != nil {
-		return nil, err
-	}
 
 	// Get response statistics
 	var responseQuery struct {
 		Response []struct {
-			ID          int    `graphql:"id"`
-			Response    string `graphql:"response_text"`
-			Timestamp   string `graphql:"timestamp"`
-			OperationID int    `graphql:"operation_id"`
-		} `graphql:"response(where: {task_id: {_eq: $task_id}, operation_id: {_eq: $operation_id}}, order_by: {timestamp: asc})"`
+			ID        int    `graphql:"id"`
+			Response  string `graphql:"response_text"`
+			Timestamp string `graphql:"timestamp"`
+		} `graphql:"response(where: {task_id: {_eq: $task_id}}, order_by: {timestamp: asc})"`
 	}
 
 	err = c.executeQuery(ctx, &responseQuery, variables)
@@ -575,32 +522,31 @@ func (c *Client) GetResponseStatistics(ctx context.Context, taskID int) (*types.
 		return nil, WrapError("GetResponseStatistics", err, "failed to query responses")
 	}
 
-	// Calculate statistics (ignore any rows reporting a different operation)
+	// Calculate statistics
 	stats := &types.ResponseStatistics{
-		TaskID:     taskID,
-		TotalSize:  0,
-		IsComplete: taskQuery.Task[0].Completed,
+		TaskID:        taskID,
+		ResponseCount: len(responseQuery.Response),
+		TotalSize:     0,
+		IsComplete:    taskQuery.Task[0].Completed,
 	}
 
-	var firstTimestamp, latestTimestamp time.Time
-	for _, resp := range responseQuery.Response {
-		if !sameOperationRow(resp.OperationID, operationID) {
-			continue
-		}
-		ts, err := parseTimestamp(resp.Timestamp)
-		if err != nil {
-			ts = time.Time{}
-		}
-		if stats.ResponseCount == 0 {
-			firstTimestamp = ts
-		}
-		latestTimestamp = ts
-		stats.ResponseCount++
-		stats.TotalSize += len(resp.Response)
-	}
 	if stats.ResponseCount > 0 {
+		// Parse timestamps - Mythic v3.4.20 returns timestamps without timezone
+		firstTimestamp, err := parseTimestamp(responseQuery.Response[0].Timestamp)
+		if err != nil {
+			firstTimestamp = time.Time{}
+		}
+		latestTimestamp, err := parseTimestamp(responseQuery.Response[len(responseQuery.Response)-1].Timestamp)
+		if err != nil {
+			latestTimestamp = time.Time{}
+		}
+
 		stats.FirstResponse = firstTimestamp
 		stats.LatestResponse = latestTimestamp
+
+		for _, resp := range responseQuery.Response {
+			stats.TotalSize += len(resp.Response)
+		}
 	}
 
 	return stats, nil

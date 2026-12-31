@@ -135,9 +135,6 @@ func (s *Server) handleGetAttackByTask(ctx context.Context, req *mcp.CallToolReq
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	if err := s.validateTaskOperation(task); err != nil {
-		return nil, nil, err
-	}
 
 	attackTasks, err := s.mythicClient.GetAttackByTask(ctx, task.ID)
 	if err != nil {

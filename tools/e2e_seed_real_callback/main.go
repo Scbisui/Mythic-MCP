@@ -496,7 +496,7 @@ func writeOutput(key, value string) {
 // verifyCurrentOperation resolves the authenticated account's current operation
 // from whoami. It never switches operations and returns the operation ID and
 // name for scoping callbacks/tasks. Operation access is enforced by Mythic
-// permissions/token binding rather than a local expected-operation setting.
+// permissions/token binding; the removed MYTHIC_EXPECTED_OPERATION env var is ignored.
 func verifyCurrentOperation(ctx context.Context, client *mythic.Client) (int, string, error) {
 	me, err := client.GetMe(ctx)
 	if err != nil {

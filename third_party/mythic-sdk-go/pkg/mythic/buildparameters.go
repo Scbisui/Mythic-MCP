@@ -145,11 +145,6 @@ func (c *Client) GetBuildParameterInstances(ctx context.Context) ([]*types.Build
 		return nil, err
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetBuildParameterInstances", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Instances []struct {
 			ID               int     `graphql:"id"`
@@ -162,23 +157,18 @@ func (c *Client) GetBuildParameterInstances(ctx context.Context) ([]*types.Build
 				ID          int `graphql:"id"`
 				OperationID int `graphql:"operation_id"`
 			} `graphql:"payload"`
-		} `graphql:"buildparameterinstance(where: {payload: {operation_id: {_eq: $operation_id}}}, order_by: {payload_id: asc, build_parameter_id: asc})"`
+		} `graphql:"buildparameterinstance(order_by: {payload_id: asc, build_parameter_id: asc})"`
 	}
 
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
+	variables := map[string]interface{}{}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetBuildParameterInstances", err, "failed to query build parameter instances")
 	}
 
 	instances := make([]*types.BuildParameterInstance, 0, len(query.Instances))
 	for _, inst := range query.Instances {
-		if !sameOperationRow(inst.Payload.OperationID, operationID) {
-			continue
-		}
 		creationTime, _ := parseTime(inst.CreationTime) //nolint:errcheck // Timestamp parse errors not critical
 
 		instances = append(instances, &types.BuildParameterInstance{
@@ -205,11 +195,6 @@ func (c *Client) GetBuildParameterInstancesByPayload(ctx context.Context, payloa
 		return nil, WrapError("GetBuildParameterInstancesByPayload", ErrInvalidInput, "payload ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetBuildParameterInstancesByPayload", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Instances []struct {
 			ID               int     `graphql:"id"`
@@ -232,24 +217,20 @@ func (c *Client) GetBuildParameterInstancesByPayload(ctx context.Context, payloa
 				DefaultValue  string `graphql:"default_value"`
 				GroupName     string `graphql:"group_name"`
 			} `graphql:"buildparameter"`
-		} `graphql:"buildparameterinstance(where: {payload_id: {_eq: $payload_id}, payload: {operation_id: {_eq: $operation_id}}}, order_by: {build_parameter_id: asc})"`
+		} `graphql:"buildparameterinstance(where: {payload_id: {_eq: $payload_id}}, order_by: {build_parameter_id: asc})"`
 	}
 
 	variables := map[string]interface{}{
-		"payload_id":   payloadID,
-		"operation_id": operationID,
+		"payload_id": payloadID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetBuildParameterInstancesByPayload", err, "failed to query build parameter instances by payload")
 	}
 
 	instances := make([]*types.BuildParameterInstance, 0, len(query.Instances))
 	for _, inst := range query.Instances {
-		if !sameOperationRow(inst.Payload.OperationID, operationID) {
-			continue
-		}
 		creationTime, _ := parseTime(inst.CreationTime) //nolint:errcheck // Timestamp parse errors not critical
 
 		instances = append(instances, &types.BuildParameterInstance{

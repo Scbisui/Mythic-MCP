@@ -11,7 +11,7 @@ Flexible tagging system for any Mythic object.
 
 ## `mythic_get_tag_types`
 
-Get a list of all tag types (categories for tags) in the current Mythic operation
+Get a list of all tag types (categories for tags) accessible to the authenticated Mythic session
 
 _No parameters._
 
@@ -89,7 +89,7 @@ Create a tag and apply it to an object (task, callback, file, etc.)
 |-----------|------|----------|-------------|
 | `tag_type_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the tag type to use |
 | `source_type` | `string` | :material-check-bold:{ title="Required" } **required** | Type of object to tag (task/callback/filemeta/payload/artifact/process/keylog) |
-| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the object to tag. For task and callback sources this is the operation-scoped display_id shown in the Mythic UI. |
+| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the object to tag. For task and callback sources this is the display_id shown in the Mythic UI. |
 
 
 ---
@@ -118,7 +118,7 @@ Get all tags for a specific object
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `source_type` | `string` | :material-check-bold:{ title="Required" } **required** | Type of object (task/callback/filemeta/etc.) |
-| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the object. For task and callback sources this is the operation-scoped display_id shown in the Mythic UI. |
+| `source_id` | `int` | :material-check-bold:{ title="Required" } **required** | ID of the object. For task and callback sources this is the display_id shown in the Mythic UI. |
 
 
 ---

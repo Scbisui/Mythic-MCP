@@ -16,37 +16,37 @@ func (s *Server) registerScreenshotsTools() {
 	// mythic_get_screenshots - List screenshots for a callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshots",
-		Description: "Get screenshots captured by a specific callback in the current Mythic operation",
+		Description: "Get screenshots captured by a specific callback, as permitted by the authenticated Mythic session",
 	}, s.handleGetScreenshots)
 
 	// mythic_get_screenshot_by_id - Get specific screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_by_id",
-		Description: "Get detailed information about a specific screenshot by its ID in the current Mythic operation",
+		Description: "Get detailed information about a specific screenshot by its ID, as permitted by the authenticated Mythic session",
 	}, s.handleGetScreenshotByID)
 
 	// mythic_get_screenshot_timeline - Get screenshots in time range
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_timeline",
-		Description: "Get screenshots from a callback within a specific time range in the current Mythic operation",
+		Description: "Get screenshots from a callback within a specific time range, as permitted by the authenticated Mythic session",
 	}, s.handleGetScreenshotTimeline)
 
 	// mythic_get_screenshot_thumbnail - Download screenshot thumbnail
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_thumbnail",
-		Description: "Download thumbnail image of a screenshot in the current Mythic operation",
+		Description: "Download thumbnail image of a screenshot, as permitted by the authenticated Mythic session",
 	}, s.handleGetScreenshotThumbnail)
 
 	// mythic_download_screenshot - Download full screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_download_screenshot",
-		Description: "Download the full resolution screenshot image from the current Mythic operation",
+		Description: "Download the full resolution screenshot image, as permitted by the authenticated Mythic session",
 	}, s.handleDownloadScreenshot)
 
 	// mythic_delete_screenshot - Delete a screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_delete_screenshot",
-		Description: "Delete a screenshot from the current Mythic operation (destructive operation)",
+		Description: "Delete a screenshot, as permitted by the authenticated Mythic session (destructive operation)",
 	}, s.handleDeleteScreenshot)
 }
 
@@ -88,9 +88,6 @@ func (s *Server) handleGetScreenshots(ctx context.Context, req *mcp.CallToolRequ
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
-	}
-	if err := s.validateCallbackOperation(callback); err != nil {
-		return nil, nil, err
 	}
 
 	screenshots, err := s.mythicClient.GetScreenshots(ctx, callback.ID, args.Limit)
@@ -161,9 +158,6 @@ func (s *Server) handleGetScreenshotTimeline(ctx context.Context, req *mcp.CallT
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
-	}
-	if err := s.validateCallbackOperation(callback); err != nil {
-		return nil, nil, err
 	}
 
 	screenshots, err := s.mythicClient.GetScreenshotTimeline(ctx, callback.ID, &startTime, &endTime)

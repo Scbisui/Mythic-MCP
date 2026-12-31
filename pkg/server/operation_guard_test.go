@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -82,11 +81,11 @@ func callToolText(t *testing.T, ctx context.Context, cs *mcp.ClientSession, name
 	return strings.Join(texts, "\n"), res.IsError
 }
 
-func TestTokenModeServerWorksWithoutLoginAndScopesToCurrentOperation(t *testing.T) {
+func TestTokenModeServerWorksWithoutLoginAndSendsOperationIDToMythic(t *testing.T) {
 	var mu sync.Mutex
 	var whoamiCalls int
 	var hostOperationIDs []int
-	var createTokenOperationID int
+	var createTokenOperationIDs []int
 	var authHeaders []string
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,8 +107,9 @@ func TestTokenModeServerWorksWithoutLoginAndScopesToCurrentOperation(t *testing.
 			mu.Unlock()
 			writeGQLData(w, map[string]interface{}{"callback": []interface{}{}})
 		case strings.Contains(req.Query, "createAPIToken"):
+			opID := gqlInt(t, req.Variables, "operation_id")
 			mu.Lock()
-			createTokenOperationID = gqlInt(t, req.Variables, "operation_id")
+			createTokenOperationIDs = append(createTokenOperationIDs, opID)
 			mu.Unlock()
 			writeGQLData(w, map[string]interface{}{
 				"createAPIToken": map[string]interface{}{
@@ -118,7 +118,7 @@ func TestTokenModeServerWorksWithoutLoginAndScopesToCurrentOperation(t *testing.
 					"id":           77,
 					"token_value":  "mtk_created",
 					"name":         "automation",
-					"operation_id": 42,
+					"operation_id": opID,
 					"operator_id":  11,
 					"token_type":   "api",
 					"scopes":       []string{"*"},
@@ -146,30 +146,31 @@ func TestTokenModeServerWorksWithoutLoginAndScopesToCurrentOperation(t *testing.
 	// Read tool works without mythic_login and defaults to the current operation.
 	text, isErr := callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{})
 	assert.False(t, isErr, "mythic_get_hosts failed: %s", text)
-	assert.Contains(t, text, "Hosts in operation 42")
+	assert.Contains(t, text, "Hosts (0 total)")
 
 	// Explicit matching operation_id succeeds; omitted op id already used current.
 	text, isErr = callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{"operation_id": 42})
 	assert.False(t, isErr, "mythic_get_hosts with matching operation_id failed: %s", text)
+	assert.Contains(t, text, "Hosts in operation 42")
 
-	// Cross-operation operation_id is rejected before querying Mythic data.
+	// Cross-operation operation_id is forwarded to Mythic without local denial.
 	text, isErr = callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{"operation_id": 43})
-	assert.True(t, isErr)
-	assert.Contains(t, text, "permission denied")
-	assert.Contains(t, text, "operation_id 43")
+	assert.False(t, isErr, "mythic_get_hosts with operation_id 43 failed: %s", text)
+	assert.Contains(t, text, "Hosts in operation 43")
 
-	// create_api_token defaults to current operation and rejects mismatched operation_id.
+	// create_api_token defaults to current operation and forwards explicit operation_id.
 	text, isErr = callToolText(t, ctx, cs, "mythic_create_api_token", map[string]any{
 		"name":   "automation",
 		"scopes": []string{"*"},
 	})
 	assert.False(t, isErr, "mythic_create_api_token failed: %s", text)
+	assert.Contains(t, text, "Operation ID: 42")
 
 	text, isErr = callToolText(t, ctx, cs, "mythic_create_api_token", map[string]any{
 		"operation_id": 43,
 	})
-	assert.True(t, isErr)
-	assert.Contains(t, text, "permission denied")
+	assert.False(t, isErr, "mythic_create_api_token with operation_id 43 failed: %s", text)
+	assert.Contains(t, text, "Operation ID: 43")
 
 	// Token-mode auth management tools reject without clearing the API token.
 	text, isErr = callToolText(t, ctx, cs, "mythic_login", map[string]any{
@@ -192,15 +193,16 @@ func TestTokenModeServerWorksWithoutLoginAndScopesToCurrentOperation(t *testing.
 	assert.False(t, isErr, "mythic_get_hosts after rejected auth ops failed: %s", text)
 	assert.Equal(t, "mtk_only", s.mythicClient.GetConfig().APIToken)
 	assert.True(t, s.mythicClient.IsAuthenticated())
-	assert.Equal(t, 42, s.scopedOperationID())
+	current := s.mythicClient.GetCurrentOperation()
+	require.NotNil(t, current)
+	assert.Equal(t, 42, *current)
 
 	mu.Lock()
 	defer mu.Unlock()
-	// whoami is cached by the SDK client's current-operation boundary; the
-	// fresh current-user lookup for token creation issues one extra whoami.
-	assert.Equal(t, 2, whoamiCalls, "current operation resolution must not re-query whoami on every tool call")
-	assert.Equal(t, []int{42, 42, 42}, hostOperationIDs)
-	assert.Equal(t, 42, createTokenOperationID)
+	// whoami resolves the current operation once; later calls reuse it.
+	assert.Equal(t, 1, whoamiCalls, "current operation resolution must not re-query whoami on every tool call")
+	assert.Equal(t, []int{42, 42, 43, 42}, hostOperationIDs)
+	assert.Equal(t, []int{42, 43}, createTokenOperationIDs)
 	require.NotEmpty(t, authHeaders)
 	for _, h := range authHeaders {
 		assert.Equal(t, "Bearer mtk_only", h)
@@ -244,7 +246,7 @@ func TestTokenModeFollowsAuthenticatedOperationWithoutNameLock(t *testing.T) {
 
 	text, isErr := callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{})
 	assert.False(t, isErr, "mythic_get_hosts failed: %s", text)
-	assert.Contains(t, text, "Hosts in operation 7")
+	assert.Contains(t, text, "Hosts (0 total)")
 
 	text, isErr = callToolText(t, ctx, cs, "mythic_is_authenticated", map[string]any{})
 	assert.False(t, isErr)
@@ -302,7 +304,9 @@ func TestCurrentOperationUsesSDKBoundary(t *testing.T) {
 	defer mu.Unlock()
 	assert.Equal(t, 1, whoamiCalls)
 	assert.Equal(t, []int{5, 5}, hostOperationIDs)
-	assert.Equal(t, 5, s.scopedOperationID())
+	current := s.mythicClient.GetCurrentOperation()
+	require.NotNil(t, current)
+	assert.Equal(t, 5, *current)
 }
 
 func TestTokenModeAuthToolsRejectWithoutClearingToken(t *testing.T) {
@@ -358,21 +362,21 @@ func TestNonTokenModeLogoutClearsAuthState(t *testing.T) {
 	s.authMu.Unlock()
 	assert.Nil(t, s.mythicClient.GetCurrentOperation())
 	assert.False(t, s.mythicClient.IsAuthenticated())
-	assert.Equal(t, 0, s.scopedOperationID())
 }
 
-func TestCreateAPITokenRejectsMismatchedOperationID(t *testing.T) {
+func TestCreateAPITokenForwardsOperationIDToMythic(t *testing.T) {
 	ctx := context.Background()
 	var mu sync.Mutex
-	var createOperationID int
+	var createOperationIDs []int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeGQLRequest(t, r)
 		switch {
 		case strings.Contains(req.Query, "whoami"):
 			writeGQLData(w, whoamiData(4, "GOAD_LAB", "claude"))
 		case strings.Contains(req.Query, "createAPIToken"):
+			opID := gqlInt(t, req.Variables, "operation_id")
 			mu.Lock()
-			createOperationID = gqlInt(t, req.Variables, "operation_id")
+			createOperationIDs = append(createOperationIDs, opID)
 			mu.Unlock()
 			writeGQLData(w, map[string]interface{}{
 				"createAPIToken": map[string]interface{}{
@@ -381,7 +385,7 @@ func TestCreateAPITokenRejectsMismatchedOperationID(t *testing.T) {
 					"id":           3,
 					"token_value":  "mtk_created",
 					"name":         "",
-					"operation_id": 4,
+					"operation_id": opID,
 					"operator_id":  11,
 					"token_type":   "api",
 					"scopes":       []string{"*"},
@@ -398,18 +402,63 @@ func TestCreateAPITokenRejectsMismatchedOperationID(t *testing.T) {
 	require.NoError(t, err)
 	defer s.Close()
 
-	_, _, err = s.handleCreateAPIToken(ctx, nil, createAPITokenArgs{OperationID: 99})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "permission denied")
-	assert.Contains(t, err.Error(), fmt.Sprintf("operation_id %d", 99))
-	mu.Lock()
-	assert.Equal(t, 0, createOperationID, "mismatched operation must not call Mythic")
-	mu.Unlock()
+	// Explicit cross-operation OperationID is forwarded to Mythic and succeeds
+	// when Mythic allows it.
+	text, meta, err := s.handleCreateAPIToken(ctx, nil, createAPITokenArgs{OperationID: 99})
+	require.NoError(t, err)
+	assert.Contains(t, text.Content[0].(*mcp.TextContent).Text, "Operation ID: 99")
+	assert.Equal(t, 99, meta.(map[string]interface{})["operation_id"])
 
 	// Omitted operation_id defaults to the current operation.
-	_, _, err = s.handleCreateAPIToken(ctx, nil, createAPITokenArgs{OperationID: 0})
+	_, meta, err = s.handleCreateAPIToken(ctx, nil, createAPITokenArgs{OperationID: 0})
 	require.NoError(t, err)
+	assert.Equal(t, 4, meta.(map[string]interface{})["operation_id"])
+
 	mu.Lock()
-	assert.Equal(t, 4, createOperationID)
-	mu.Unlock()
+	defer mu.Unlock()
+	assert.Equal(t, []int{99, 4}, createOperationIDs)
+}
+
+func TestHostNetworkMapForwardsExplicitOperationIDToMythic(t *testing.T) {
+	var mu sync.Mutex
+	var operationIDs []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeGQLRequest(t, r)
+		switch {
+		case strings.Contains(req.Query, "distinct_on: host"):
+			opID := gqlInt(t, req.Variables, "operation_id")
+			mu.Lock()
+			operationIDs = append(operationIDs, opID)
+			mu.Unlock()
+			writeGQLData(w, map[string]interface{}{
+				"callback": []interface{}{map[string]interface{}{
+					"host": "host-a", "os": "Linux", "architecture": "amd64",
+					"ip": "10.0.0.5", "display_id": 1, "operation_id": opID, "last_checkin": "2026-01-01T00:00:00",
+				}},
+			})
+		case strings.Contains(req.Query, "host: {_ilike: $hostname}"):
+			opID := gqlInt(t, req.Variables, "operation_id")
+			mu.Lock()
+			operationIDs = append(operationIDs, opID)
+			mu.Unlock()
+			writeGQLData(w, map[string]interface{}{"callback": []interface{}{}})
+		default:
+			t.Errorf("unexpected query: %s", req.Query)
+			http.Error(w, "unexpected query", http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+
+	ctx := context.Background()
+	s, err := NewServer(&config.Config{MythicURL: srv.URL, APIToken: "mtk_only", SSL: false})
+	require.NoError(t, err)
+	defer s.Close()
+
+	text, _, err := s.handleGetHostNetworkMap(ctx, nil, getHostNetworkMapArgs{OperationID: 43})
+	require.NoError(t, err)
+	assert.Contains(t, text.Content[0].(*mcp.TextContent).Text, "Network map for operation 43:")
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []int{43, 43}, operationIDs)
 }

@@ -20,7 +20,7 @@ Upload, download, preview, and bulk-export files.
 
 ## `mythic_get_files`
 
-Get a list of all files in the current Mythic operation (uploaded and downloaded)
+Get a list of all files accessible to the authenticated Mythic session (uploaded and downloaded)
 
 ### Parameters
 
@@ -34,7 +34,7 @@ Get a list of all files in the current Mythic operation (uploaded and downloaded
 
 ## `mythic_get_file`
 
-Get metadata and information about a specific file in the current Mythic operation by its UUID
+Get metadata and information about a specific file accessible to the authenticated Mythic session by its UUID
 
 ### Parameters
 
@@ -48,7 +48,7 @@ Get metadata and information about a specific file in the current Mythic operati
 
 ## `mythic_get_downloaded_files`
 
-Get a list of files downloaded from agents in the current Mythic operation
+Get a list of files downloaded from agents, as permitted by the authenticated Mythic session
 
 ### Parameters
 

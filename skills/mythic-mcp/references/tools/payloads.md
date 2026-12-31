@@ -8,7 +8,7 @@ Build, download, manage, and inspect agent payload binaries.
 
 ## `mythic_get_payloads`
 
-Get a list of all payloads in the current Mythic operation
+Get a list of all payloads accessible to the authenticated Mythic session
 
 _No parameters._
 
@@ -16,7 +16,7 @@ _No parameters._
 
 ## `mythic_get_payload`
 
-Get details of a specific payload in the current Mythic operation by UUID
+Get details of a specific payload accessible to the authenticated Mythic session by UUID
 
 ### Parameters
 
@@ -120,13 +120,13 @@ Get list of commands available in a payload
 
 ## `mythic_get_payload_on_host`
 
-Get list of payloads deployed on hosts in an operation
+Get list of payloads deployed on hosts in an operation accessible to the authenticated Mythic session
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted. |
+| `operation_id` | `int` | _optional_ | Optional operation ID; passed to Mythic, which enforces access. Omit to use Mythic's current/default operation. |
 
 ---
 

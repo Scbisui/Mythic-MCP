@@ -9,7 +9,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic"
-	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
 
 // registerAuthTools registers authentication-related MCP tools
@@ -29,29 +28,29 @@ func (s *Server) registerAuthTools() {
 	// mythic_is_authenticated - Check auth status
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_is_authenticated",
-		Description: "Validate the configured credentials/API token with Mythic (whoami) and report whether authentication succeeds and a current operation is available. Returns authenticated or not authenticated without exposing secrets.",
+		Description: "Validate the configured credentials/API token with Mythic (whoami) and report whether authentication succeeds. Returns authenticated or not authenticated without exposing secrets.",
 	}, s.handleIsAuthenticated)
 
 	// mythic_get_current_user - Get current user info
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_current_user",
-		Description: "Get information about the current authenticated user and their current Mythic operation.",
+		Description: "Get information about the current authenticated user from Mythic.",
 	}, s.handleGetCurrentUser)
 
 	// mythic_create_api_token - Generate API token
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_create_api_token",
-		Description: "Create a new Mythic 4 API token bound to the current Mythic operation. Tokens are opaque (mtk_...) and shown only once at creation. " +
+		Description: "Create a new Mythic 4 API token. Tokens are opaque (mtk_...) and shown only once at creation. " +
 			"Specify least-privilege scopes (e.g. ['task.read','callback.read'] or wildcards like ['task.*'] or ['*']); " +
 			"scopes default to ['*'] when omitted, and '*' or wildcard scopes grant broad access and should be used with care. " +
-			"operation_id is optional; when provided it must match the current operation ID. " +
-			"operator_id defaults to the authenticated user; specifying another operator requires the authenticated user to be an admin.",
+			"operation_id is optional; it is passed to Mythic, which enforces access; omitted uses Mythic's current/default operation. " +
+			"operator_id is optional and passed to Mythic, which enforces permissions; omitted defaults to the authenticated user.",
 	}, s.handleCreateAPIToken)
 
 	// mythic_delete_api_token - Revoke API token
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_delete_api_token",
-		Description: "Delete an existing API token after verifying it belongs to the current Mythic operation and is owned by the authenticated operator (admins may manage tokens owned by other operators within the current operation). Tokens outside the current operation are rejected.",
+		Description: "Delete an existing API token by its ID. Mythic enforces authorization for the authenticated session.",
 	}, s.handleDeleteAPIToken)
 
 	// mythic_refresh_token - Refresh access token
@@ -76,8 +75,8 @@ type getCurrentUserArgs struct{}
 type createAPITokenArgs struct {
 	Scopes      []string `json:"scopes,omitempty" jsonschema:"API token scopes required by Mythic 4 (e.g. ['task.read','callback.read'], ['task.*'], or ['*']). Defaults to ['*'] when omitted; '*' and wildcard scopes grant broad access."`
 	Name        string   `json:"name,omitempty" jsonschema:"Optional descriptive name for the token"`
-	OperationID int      `json:"operation_id,omitempty" jsonschema:"Optional operation ID the token is scoped to. Must match the current operation ID; defaults to the current operation when omitted."`
-	OperatorID  int      `json:"operator_id,omitempty" jsonschema:"Optional bot/operator ID that owns the token. Defaults to the authenticated user; another operator requires an admin authenticated user."`
+	OperationID int      `json:"operation_id,omitempty" jsonschema:"Optional operation ID the token is scoped to; passed to Mythic, which enforces access. Omit to use Mythic's current/default operation."`
+	OperatorID  int      `json:"operator_id,omitempty" jsonschema:"Optional operator ID that owns the token; passed to Mythic, which enforces permissions. Defaults to the authenticated user."`
 	TokenType   *string  `json:"token_type,omitempty" jsonschema:"Deprecated: ignored on Mythic 4. API token type is determined by the server."`
 }
 
@@ -151,10 +150,10 @@ func (s *Server) handleLogout(ctx context.Context, req *mcp.CallToolRequest, arg
 }
 
 // handleIsAuthenticated validates credentials/token with Mythic and reports
-// whether authentication succeeds and a current operation is available. It
-// never returns errors or secrets. Callers in username/password mode must
-// first have an active session (via mythic_login or a prior data tool call);
-// calling this tool never triggers an implicit login after logout.
+// whether authentication succeeds. It never returns errors or secrets. Callers
+// in username/password mode must first have an active session (via mythic_login
+// or a prior data tool call); calling this tool never triggers an implicit
+// login after logout.
 func (s *Server) handleIsAuthenticated(ctx context.Context, req *mcp.CallToolRequest, args isAuthenticatedArgs) (*mcp.CallToolResult, any, error) {
 	isAuth := false
 
@@ -163,7 +162,7 @@ func (s *Server) handleIsAuthenticated(ctx context.Context, req *mcp.CallToolReq
 		// Perform a fresh whoami check so a revoked/expired token reports not
 		// authenticated.
 		me, err := s.mythicClient.GetMe(ctx)
-		if err == nil && me != nil && me.CurrentOperation != nil && me.CurrentOperation.ID > 0 {
+		if err == nil && me != nil {
 			isAuth = true
 		}
 	}
@@ -207,29 +206,11 @@ func (s *Server) handleGetCurrentUser(ctx context.Context, req *mcp.CallToolRequ
 	}, operator, nil
 }
 
-// handleCreateAPIToken creates a new API token
+// handleCreateAPIToken creates a new API token. Mythic enforces operation and
+// operator permissions for the authenticated session.
 func (s *Server) handleCreateAPIToken(ctx context.Context, req *mcp.CallToolRequest, args createAPITokenArgs) (*mcp.CallToolResult, any, error) {
-	operationID, err := s.requireOperationID(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
 	if args.OperatorID < 0 {
 		return nil, nil, fmt.Errorf("invalid input: operator_id must be positive")
-	}
-
-	currentUser, err := s.fetchCurrentUser(ctx)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-	currentUserID, isAdmin := currentUser.ID, currentUser.Admin
-	operatorID := args.OperatorID
-	if operatorID == 0 {
-		operatorID = currentUserID
-	} else if operatorID != currentUserID && !isAdmin {
-		return nil, nil, fmt.Errorf(
-			"permission denied: operator_id %d does not match the authenticated operator ID %d; creating tokens for another operator requires an admin user",
-			operatorID, currentUserID,
-		)
 	}
 
 	scopes := args.Scopes
@@ -238,25 +219,13 @@ func (s *Server) handleCreateAPIToken(ctx context.Context, req *mcp.CallToolRequ
 	}
 
 	created, err := s.mythicClient.CreateAPITokenWithOptions(ctx, &mythic.CreateAPITokenOptions{
-		OperationID: operationID,
-		OperatorID:  operatorID,
+		OperationID: args.OperationID,
+		OperatorID:  args.OperatorID,
 		Name:        args.Name,
 		Scopes:      scopes,
 	})
 	if err != nil {
 		return nil, nil, translateError(err)
-	}
-	if created.OperationID != operationID {
-		return nil, nil, fmt.Errorf(
-			"permission denied: Mythic created API token %d in operation %d, not the current operation %d",
-			created.ID, created.OperationID, operationID,
-		)
-	}
-	if created.OperatorID > 0 && created.OperatorID != operatorID {
-		return nil, nil, fmt.Errorf(
-			"permission denied: Mythic created API token %d for operator %d, not expected operator %d",
-			created.ID, created.OperatorID, operatorID,
-		)
 	}
 
 	scopesText := strings.Join(created.Scopes, ", ")
@@ -286,54 +255,11 @@ func (s *Server) handleCreateAPIToken(ctx context.Context, req *mcp.CallToolRequ
 	}, nil
 }
 
-// handleDeleteAPIToken deletes an API token after verifying its operation and
-// owner match the authenticated session's current operation and user.
+// handleDeleteAPIToken deletes an API token. Mythic enforces authorization for
+// the authenticated session.
 func (s *Server) handleDeleteAPIToken(ctx context.Context, req *mcp.CallToolRequest, args deleteAPITokenArgs) (*mcp.CallToolResult, any, error) {
 	if args.TokenID <= 0 {
 		return nil, nil, fmt.Errorf("invalid input: token_id must be positive")
-	}
-	operationID, err := s.requireOperationID(ctx, 0)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-	currentUser, err := s.fetchCurrentUser(ctx)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-	currentUserID, isAdmin := currentUser.ID, currentUser.Admin
-
-	tokens, err := s.mythicClient.GetAPITokens(ctx)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-	var target *types.APIToken
-	for _, token := range tokens {
-		if token != nil && token.ID == args.TokenID {
-			target = token
-			break
-		}
-	}
-	if target == nil {
-		return nil, nil, fmt.Errorf(
-			"permission denied: API token %d was not found in the current operation %d; refusing to delete a token outside the current operation",
-			args.TokenID, operationID,
-		)
-	}
-	if target.OperationID == nil || *target.OperationID != operationID {
-		tokenOpID := 0
-		if target.OperationID != nil {
-			tokenOpID = *target.OperationID
-		}
-		return nil, nil, fmt.Errorf(
-			"permission denied: API token %d belongs to operation %d, not the current operation %d",
-			args.TokenID, tokenOpID, operationID,
-		)
-	}
-	if target.OperatorID != currentUserID && !isAdmin {
-		return nil, nil, fmt.Errorf(
-			"permission denied: API token %d belongs to operator %d, not the authenticated operator %d; deleting another operator's token requires an admin user",
-			args.TokenID, target.OperatorID, currentUserID,
-		)
 	}
 
 	if err := s.mythicClient.DeleteAPIToken(ctx, args.TokenID); err != nil {

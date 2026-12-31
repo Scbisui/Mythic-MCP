@@ -9,23 +9,41 @@ import (
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
 
-// GetTagTypes retrieves all tag types for the current operation.
+// GetTagTypes retrieves all tag types visible to the authenticated session.
 func (c *Client) GetTagTypes(ctx context.Context) ([]*types.TagType, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
 	}
 
-	// Use current operation if set
-	operationID, err := c.resolveOperationFor(ctx, "GetTagTypes", 0)
-	if err != nil {
-		return nil, err
+	var query struct {
+		TagType []struct {
+			ID          int    `graphql:"id"`
+			Name        string `graphql:"name"`
+			Description string `graphql:"description"`
+			Color       string `graphql:"color"`
+			OperationID int    `graphql:"operation_id"`
+		} `graphql:"tagtype(order_by: {name: asc})"`
 	}
 
-	return c.GetTagTypesByOperation(ctx, operationID)
+	if err := c.executeQuery(ctx, &query, nil); err != nil {
+		return nil, WrapError("GetTagTypes", err, "failed to query tag types")
+	}
+
+	tagTypes := make([]*types.TagType, len(query.TagType))
+	for i, tt := range query.TagType {
+		tagTypes[i] = &types.TagType{
+			ID:          tt.ID,
+			Name:        tt.Name,
+			Description: tt.Description,
+			Color:       tt.Color,
+			OperationID: tt.OperationID,
+		}
+	}
+
+	return tagTypes, nil
 }
 
 // GetTagTypesByOperation retrieves all tag types for a specific operation.
-// A nonzero operationID must match the client's pinned/current operation.
 func (c *Client) GetTagTypesByOperation(ctx context.Context, operationID int) ([]*types.TagType, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -55,25 +73,21 @@ func (c *Client) GetTagTypesByOperation(ctx context.Context, operationID int) ([
 		return nil, WrapError("GetTagTypesByOperation", err, "failed to query tag types")
 	}
 
-	tagTypes := make([]*types.TagType, 0, len(query.TagType))
-	for _, tt := range query.TagType {
-		if !sameOperationRow(tt.OperationID, operationID) {
-			continue
-		}
-		tagTypes = append(tagTypes, &types.TagType{
+	tagTypes := make([]*types.TagType, len(query.TagType))
+	for i, tt := range query.TagType {
+		tagTypes[i] = &types.TagType{
 			ID:          tt.ID,
 			Name:        tt.Name,
 			Description: tt.Description,
 			Color:       tt.Color,
 			OperationID: tt.OperationID,
-		})
+		}
 	}
 
 	return tagTypes, nil
 }
 
-// GetTagTypeByID retrieves a specific tag type by ID within the current
-// operation.
+// GetTagTypeByID retrieves a specific tag type by ID.
 func (c *Client) GetTagTypeByID(ctx context.Context, tagTypeID int) (*types.TagType, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -83,11 +97,6 @@ func (c *Client) GetTagTypeByID(ctx context.Context, tagTypeID int) (*types.TagT
 		return nil, WrapError("GetTagTypeByID", ErrInvalidInput, "tag type ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetTagTypeByID", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		TagType []struct {
 			ID          int    `graphql:"id"`
@@ -95,15 +104,14 @@ func (c *Client) GetTagTypeByID(ctx context.Context, tagTypeID int) (*types.TagT
 			Description string `graphql:"description"`
 			Color       string `graphql:"color"`
 			OperationID int    `graphql:"operation_id"`
-		} `graphql:"tagtype(where: {id: {_eq: $tagtype_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"tagtype(where: {id: {_eq: $tagtype_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"tagtype_id":   tagTypeID,
-		"operation_id": operationID,
+		"tagtype_id": tagTypeID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetTagTypeByID", err, "failed to query tag type")
 	}
@@ -113,9 +121,6 @@ func (c *Client) GetTagTypeByID(ctx context.Context, tagTypeID int) (*types.TagT
 	}
 
 	tt := query.TagType[0]
-	if err := rejectCrossOperationRow("GetTagTypeByID", tt.OperationID, operationID, "tag type"); err != nil {
-		return nil, err
-	}
 	return &types.TagType{
 		ID:          tt.ID,
 		Name:        tt.Name,
@@ -135,14 +140,9 @@ func (c *Client) CreateTagType(ctx context.Context, req *types.CreateTagTypeRequ
 		return nil, WrapError("CreateTagType", ErrInvalidInput, "tag type name is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "CreateTagType", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	// Build dynamic insert mutation. Mythic's tagtype_insert_input does not
 	// expose operation_id; Hasura sets operation_id from the authenticated
-	// current-operation session, and the returned row is verified below.
+	// current-operation session.
 	fields := map[string]interface{}{
 		"name": req.Name,
 	}
@@ -193,10 +193,6 @@ func (c *Client) CreateTagType(ctx context.Context, req *types.CreateTagTypeRequ
 	if opID, ok := inserted["operation_id"].(float64); ok {
 		tagType.OperationID = int(opID)
 	}
-	if !sameOperationRow(tagType.OperationID, operationID) {
-		return nil, WrapError("CreateTagType", ErrPermissionDenied,
-			fmt.Sprintf("created tag type belongs to operation %d, not the current operation %d", tagType.OperationID, operationID))
-	}
 
 	return tagType, nil
 }
@@ -224,14 +220,6 @@ func (c *Client) UpdateTagType(ctx context.Context, req *types.UpdateTagTypeRequ
 
 	if !hasUpdates {
 		return nil, WrapError("UpdateTagType", ErrInvalidInput, "no fields to update")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "UpdateTagType", 0)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := c.GetTagTypeByID(ctx, req.ID); err != nil {
-		return nil, WrapError("UpdateTagType", err, "failed to verify tag type operation")
 	}
 
 	// Build dynamic _set fields
@@ -264,15 +252,14 @@ func (c *Client) UpdateTagType(ctx context.Context, req *types.UpdateTagTypeRequ
 		varDecls = append(varDecls, fmt.Sprintf("$%s: %s", k, gqlType))
 	}
 
-	query := fmt.Sprintf(`mutation UpdateTagType($tagtype_id: Int!, $operation_id: Int!, %s) {
-		update_tagtype(where: {id: {_eq: $tagtype_id}, operation_id: {_eq: $operation_id}}, _set: {%s}) {
+	query := fmt.Sprintf(`mutation UpdateTagType($tagtype_id: Int!, %s) {
+		update_tagtype(where: {id: {_eq: $tagtype_id}}, _set: {%s}) {
 			affected_rows
 		}
 	}`, strings.Join(varDecls, ", "), strings.Join(setParts, ", "))
 
 	variables := map[string]interface{}{
-		"tagtype_id":   req.ID,
-		"operation_id": operationID,
+		"tagtype_id": req.ID,
 	}
 	for k, v := range setFields {
 		variables[k] = v
@@ -300,15 +287,6 @@ func (c *Client) DeleteTagType(ctx context.Context, tagTypeID int) error {
 
 	if tagTypeID == 0 {
 		return WrapError("DeleteTagType", ErrInvalidInput, "tag type ID is required")
-	}
-
-	if _, err := c.resolveOperationFor(ctx, "DeleteTagType", 0); err != nil {
-		return err
-	}
-	// Ownership check: the tag type must belong to the pinned/current
-	// operation before deleting it through the action.
-	if _, err := c.GetTagTypeByID(ctx, tagTypeID); err != nil {
-		return WrapError("DeleteTagType", err, "failed to verify tag type operation")
 	}
 
 	var mutation struct {
@@ -344,10 +322,6 @@ func (c *Client) CreateTag(ctx context.Context, req *types.CreateTagRequest) (*t
 		return nil, WrapError("CreateTag", ErrInvalidInput, "tag type ID, source type, and source ID are required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "CreateTag", 0)
-	if err != nil {
-		return nil, err
-	}
 	// Mythic v4's tag_create_webhook controller asserts input.data is a JSON
 	// string and unmarshals it, so send "{}" rather than an object.
 	input := map[string]interface{}{
@@ -357,8 +331,7 @@ func (c *Client) CreateTag(ctx context.Context, req *types.CreateTagRequest) (*t
 		"url":        "",
 	}
 
-	// Validate the source type and map its ID parameter before ownership
-	// checks so an unsupported source type is always an input error.
+	// Add the appropriate object ID parameter based on source type
 	switch req.SourceType {
 	case types.TagSourceArtifact:
 		input["taskartifact_id"] = req.SourceID
@@ -382,15 +355,6 @@ func (c *Client) CreateTag(ctx context.Context, req *types.CreateTagRequest) (*t
 		return nil, WrapError("CreateTag", ErrInvalidInput, "unsupported source type: "+req.SourceType)
 	}
 
-	// Tag type and source object must both belong to the pinned/current
-	// operation before the tag_create webhook is called.
-	if _, err := c.GetTagTypeByID(ctx, req.TagTypeID); err != nil {
-		return nil, WrapError("CreateTag", err, "failed to verify tag type operation")
-	}
-	if err := c.verifyTagSourceOwnership(ctx, "CreateTag", req.SourceType, req.SourceID, operationID, true); err != nil {
-		return nil, err
-	}
-
 	// Call REST API webhook
 	requestData := map[string]interface{}{
 		"input": input,
@@ -402,7 +366,7 @@ func (c *Client) CreateTag(ctx context.Context, req *types.CreateTagRequest) (*t
 		ID     int    `json:"id"`
 	}
 
-	err = c.executeRESTWebhook(ctx, "tag_create_webhook", requestData, &response)
+	err := c.executeRESTWebhook(ctx, "tag_create_webhook", requestData, &response)
 	if err != nil {
 		return nil, WrapError("CreateTag", err, "failed to execute webhook")
 	}
@@ -443,11 +407,6 @@ func (c *Client) GetTagByID(ctx context.Context, tagID int) (*types.Tag, error) 
 		return nil, WrapError("GetTagByID", ErrInvalidInput, "tag ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetTagByID", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Tag []struct {
 			ID             int    `graphql:"id"`
@@ -463,15 +422,14 @@ func (c *Client) GetTagByID(ctx context.Context, tagID int) (*types.Tag, error) 
 			KeylogID       *int   `graphql:"keylog_id"`
 			CredentialID   *int   `graphql:"credential_id"`
 			ResponseID     *int   `graphql:"response_id"`
-		} `graphql:"tag(where: {id: {_eq: $tag_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"tag(where: {id: {_eq: $tag_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"tag_id":       tagID,
-		"operation_id": operationID,
+		"tag_id": tagID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetTagByID", err, "failed to query tag")
 	}
@@ -481,9 +439,6 @@ func (c *Client) GetTagByID(ctx context.Context, tagID int) (*types.Tag, error) 
 	}
 
 	t := query.Tag[0]
-	if err := rejectCrossOperationRow("GetTagByID", t.OperationID, operationID, "tag"); err != nil {
-		return nil, err
-	}
 
 	// Determine which source ID is populated
 	var sourceID int
@@ -524,16 +479,6 @@ func (c *Client) GetTags(ctx context.Context, sourceType string, sourceID int) (
 
 	if sourceType == "" || sourceID == 0 {
 		return nil, WrapError("GetTags", ErrInvalidInput, "source type and source ID are required")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetTags", 0)
-	if err != nil {
-		return nil, err
-	}
-	// Task/callback IDs here are internal IDs resolved by callers; confirm the
-	// source object belongs to the pinned/current operation.
-	if err := c.verifyTagSourceOwnership(ctx, "GetTags", sourceType, sourceID, operationID, false); err != nil {
-		return nil, err
 	}
 
 	// Build where clause based on source type
@@ -577,15 +522,14 @@ func (c *Client) GetTags(ctx context.Context, sourceType string, sourceID int) (
 			KeylogID       *int   `graphql:"keylog_id"`
 			CredentialID   *int   `graphql:"credential_id"`
 			ResponseID     *int   `graphql:"response_id"`
-		} `graphql:"tag(where: {source: {_eq: $source}, operation_id: {_eq: $operation_id}}, order_by: {id: desc})"`
+		} `graphql:"tag(where: {source: {_eq: $source}}, order_by: {id: desc})"`
 	}
 
 	variables := map[string]interface{}{
-		"source":       sourceType,
-		"operation_id": operationID,
+		"source": sourceType,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetTags", err, "failed to query tags")
 	}
@@ -593,9 +537,6 @@ func (c *Client) GetTags(ctx context.Context, sourceType string, sourceID int) (
 	// Filter tags by the appropriate ID field
 	tags := make([]*types.Tag, 0)
 	for _, t := range query.Tag {
-		if !sameOperationRow(t.OperationID, operationID) {
-			continue
-		}
 		var tagSourceID int
 		switch whereField {
 		case "taskartifact_id":
@@ -652,7 +593,6 @@ func (c *Client) GetTags(ctx context.Context, sourceType string, sourceID int) (
 }
 
 // GetTagsByOperation retrieves all tags for a specific operation.
-// A nonzero operationID must match the client's pinned/current operation.
 func (c *Client) GetTagsByOperation(ctx context.Context, operationID int) ([]*types.Tag, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -690,11 +630,8 @@ func (c *Client) GetTagsByOperation(ctx context.Context, operationID int) ([]*ty
 		return nil, WrapError("GetTagsByOperation", err, "failed to query tags")
 	}
 
-	tags := make([]*types.Tag, 0, len(query.Tag))
-	for _, t := range query.Tag {
-		if !sameOperationRow(t.OperationID, operationID) {
-			continue
-		}
+	tags := make([]*types.Tag, len(query.Tag))
+	for i, t := range query.Tag {
 		// Determine which source ID is populated
 		var sourceID int
 		if t.TaskArtifactID != nil {
@@ -717,13 +654,13 @@ func (c *Client) GetTagsByOperation(ctx context.Context, operationID int) ([]*ty
 			sourceID = *t.ResponseID
 		}
 
-		tags = append(tags, &types.Tag{
+		tags[i] = &types.Tag{
 			ID:          t.ID,
 			TagTypeID:   t.TagTypeID,
 			SourceType:  t.SourceType,
 			SourceID:    sourceID,
 			OperationID: t.OperationID,
-		})
+		}
 	}
 
 	return tags, nil
@@ -739,27 +676,17 @@ func (c *Client) DeleteTag(ctx context.Context, tagID int) error {
 		return WrapError("DeleteTag", ErrInvalidInput, "tag ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "DeleteTag", 0)
-	if err != nil {
-		return err
-	}
-	// Ownership check: tag must belong to the pinned/current operation.
-	if _, err := c.GetTagByID(ctx, tagID); err != nil {
-		return WrapError("DeleteTag", err, "failed to verify tag operation")
-	}
-
 	var mutation struct {
 		DeleteTag struct {
 			Affected int `graphql:"affected_rows"`
-		} `graphql:"delete_tag(where: {id: {_eq: $tag_id}, operation_id: {_eq: $operation_id}})"`
+		} `graphql:"delete_tag(where: {id: {_eq: $tag_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"tag_id":       tagID,
-		"operation_id": operationID,
+		"tag_id": tagID,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("DeleteTag", err, "failed to delete tag")
 	}

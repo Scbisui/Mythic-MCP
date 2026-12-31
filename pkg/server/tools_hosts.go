@@ -14,7 +14,7 @@ func (s *Server) registerHostsTools() {
 	// mythic_get_hosts - List all hosts in an operation
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_hosts",
-		Description: "Get all hosts tracked in a specific operation",
+		Description: "Get all hosts tracked in a Mythic operation accessible to the authenticated session",
 	}, s.handleGetHosts)
 
 	// mythic_get_host_by_id - Get host by ID
@@ -32,7 +32,7 @@ func (s *Server) registerHostsTools() {
 	// mythic_get_host_network_map - Get network map
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_host_network_map",
-		Description: "Get network topology map showing host relationships in an operation",
+		Description: "Get network topology map showing host relationships for an operation accessible to the authenticated session",
 	}, s.handleGetHostNetworkMap)
 
 	// mythic_get_callbacks_for_host - Get callbacks on a host
@@ -46,7 +46,7 @@ func (s *Server) registerHostsTools() {
 // Tool argument types for host tools
 
 type getHostsArgs struct {
-	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted."`
+	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID; passed to Mythic, which enforces access. Omit to use Mythic's current/default operation."`
 }
 
 type getHostByIDArgs struct {
@@ -58,7 +58,7 @@ type getHostByHostnameArgs struct {
 }
 
 type getHostNetworkMapArgs struct {
-	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted."`
+	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID; passed to Mythic, which enforces access. Omit to use Mythic's current/default operation."`
 }
 
 type getCallbacksForHostArgs struct {
@@ -67,14 +67,9 @@ type getCallbacksForHostArgs struct {
 
 // Tool handlers
 
-// handleGetHosts retrieves all hosts in an operation
+// handleGetHosts retrieves all hosts visible to the authenticated session
 func (s *Server) handleGetHosts(ctx context.Context, req *mcp.CallToolRequest, args getHostsArgs) (*mcp.CallToolResult, any, error) {
-	operationID, err := s.requireOperationID(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	hosts, err := s.mythicClient.GetHosts(ctx, operationID)
+	hosts, err := s.mythicClient.GetHosts(ctx, args.OperationID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -90,8 +85,11 @@ func (s *Server) handleGetHosts(ctx context.Context, req *mcp.CallToolRequest, a
 		osMap[host.OS]++
 	}
 
-	summary := fmt.Sprintf("Hosts in operation %d (%d total):\n\n", operationID, len(hosts))
-	summary += "Breakdown by OS:\n"
+	header := fmt.Sprintf("Hosts (%d total):", len(hosts))
+	if args.OperationID > 0 {
+		header = fmt.Sprintf("Hosts in operation %d (%d total):", args.OperationID, len(hosts))
+	}
+	summary := header + "\n\nBreakdown by OS:\n"
 	for os, count := range osMap {
 		summary += fmt.Sprintf("  - %s: %d host(s)\n", os, count)
 	}
@@ -106,43 +104,14 @@ func (s *Server) handleGetHosts(ctx context.Context, req *mcp.CallToolRequest, a
 }
 
 // resolveHostByID resolves a host ID consistently with mythic_get_hosts.
-// Hosts are derived from callbacks; GetHosts may assign operation-scoped
-// synthetic IDs while GetHostByID looks up callback IDs. Prefer matching the
-// IDs returned by GetHosts so the host_id from mythic_get_hosts always works,
-// then fall back to GetHostByID for direct callback-ID callers. Every lookup
-// is scoped to the current operation and cross-operation results are rejected.
+// GetHostByID matches both callback display IDs (returned by GetHosts) and
+// internal callback IDs, and Mythic enforces operation access.
 func (s *Server) resolveHostByID(ctx context.Context, hostID int) (*types.HostInfo, error) {
 	if hostID <= 0 {
 		return nil, fmt.Errorf("host ID must be positive")
 	}
 
-	opID, err := s.requireOperationID(ctx, 0)
-	if err != nil {
-		return nil, err
-	}
-
-	hosts, err := s.mythicClient.GetHosts(ctx, opID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list hosts in operation %d: %w", opID, err)
-	}
-	for _, host := range hosts {
-		if host == nil || host.ID != hostID {
-			continue
-		}
-		if host.OperationID != opID {
-			return nil, fmt.Errorf("host %d belongs to operation %d, not current operation %d", hostID, host.OperationID, opID)
-		}
-		return host, nil
-	}
-
-	host, err := s.mythicClient.GetHostByIDByOperation(ctx, hostID, opID)
-	if err != nil {
-		return nil, err
-	}
-	if host != nil && host.OperationID != opID {
-		return nil, fmt.Errorf("host %d belongs to operation %d, not current operation %d", hostID, host.OperationID, opID)
-	}
-	return host, nil
+	return s.mythicClient.GetHostByID(ctx, hostID)
 }
 
 // handleGetHostByID retrieves a specific host by ID
@@ -189,14 +158,9 @@ func (s *Server) handleGetHostByHostname(ctx context.Context, req *mcp.CallToolR
 	}, host, nil
 }
 
-// handleGetHostNetworkMap retrieves network topology for operation
+// handleGetHostNetworkMap retrieves network topology for the authenticated session
 func (s *Server) handleGetHostNetworkMap(ctx context.Context, req *mcp.CallToolRequest, args getHostNetworkMapArgs) (*mcp.CallToolResult, any, error) {
-	operationID, err := s.requireOperationID(ctx, args.OperationID)
-	if err != nil {
-		return nil, nil, translateError(err)
-	}
-
-	networkMap, err := s.mythicClient.GetHostNetworkMap(ctx, operationID)
+	networkMap, err := s.mythicClient.GetHostNetworkMap(ctx, args.OperationID)
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -206,11 +170,16 @@ func (s *Server) handleGetHostNetworkMap(ctx context.Context, req *mcp.CallToolR
 		return nil, nil, err
 	}
 
+	header := "Network map:"
+	if args.OperationID > 0 {
+		header = fmt.Sprintf("Network map for operation %d:", args.OperationID)
+	}
+
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{
 			&mcp.TextContent{
-				Text: fmt.Sprintf("Network map for operation %d:\n\n%s",
-					operationID, string(data)),
+				Text: fmt.Sprintf("%s\n\n%s",
+					header, string(data)),
 			},
 		},
 	}, networkMap, nil

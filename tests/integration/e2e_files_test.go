@@ -121,7 +121,7 @@ func TestE2E_Files_GetFiles(t *testing.T) {
 	require.NoError(t, err)
 	items := requireContentList(t, result, "mythic_get_files")
 	require.NotEmpty(t, items)
-	requireRowsScopedWhenOperationIDPresent(t, "mythic_get_files", items, operationID, "files_list")
+	requireRowsWithOperationID(t, "mythic_get_files", items, operationID, "files_list")
 	require.True(t, listContainsStringField(items, "agent_file_id", fileUUID),
 		"uploaded file %s should appear in get_files", fileUUID)
 
@@ -138,7 +138,7 @@ func TestE2E_Files_GetFiles(t *testing.T) {
 	assert.Equal(t, int64(len(content)), int64(mapInt(listed, "size")))
 	logEvidence(t, "mythic_get_files",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"returned_count", len(items),
 		"created_found", true,
 		"file_id", mapInt(listed, "id"),
@@ -160,9 +160,9 @@ func TestE2E_Files_GetDownloadedFiles(t *testing.T) {
 	require.NoError(t, err)
 	items := requireContentList(t, result, "mythic_get_downloaded_files")
 	if len(items) > 0 {
-		requireRowsScopedWhenOperationIDPresent(t, "mythic_get_downloaded_files", items, operationID, "downloaded_files")
+		requireRowsWithOperationID(t, "mythic_get_downloaded_files", items, operationID, "downloaded_files")
 	}
-	fields := []any{"operation_id", operationID, "pinned_operation_id", operationID, "count", len(items)}
+	fields := []any{"operation_id", operationID, "session_operation_id", operationID, "count", len(items)}
 	if len(items) > 0 {
 		first := itemMap(items, 0)
 		fields = append(fields,

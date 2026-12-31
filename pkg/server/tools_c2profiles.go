@@ -30,17 +30,17 @@ func (s *Server) registerC2ProfilesTools() {
 	// mythic_create_c2_instance - Create a C2 profile instance
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_create_c2_instance",
-		Description: "Create a named C2 profile configuration instance scoped to the current Mythic operation. " +
-			"Mythic binds the instance to the operation claim in the authenticated token; the server verifies the persisted rows belong to the current operation and fails closed otherwise. " +
+		Description: "Create a named C2 profile configuration instance in an operation accessible to the authenticated Mythic session. " +
+			"Mythic enforces operation permissions for the authenticated token. " +
 			"Note: most users do NOT need this — C2 profiles are already installed. " +
-			"Only use this to create additional named configurations of an existing profile within this operation.",
+			"Only use this to create additional named configurations of an existing profile in the operation selected in Mythic.",
 	}, s.handleCreateC2Instance)
 
 	// mythic_import_c2_instance - Import C2 instance configuration
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_import_c2_instance",
-		Description: "Import a C2 profile instance from configuration JSON scoped to the current Mythic operation. " +
-			"Mythic binds the instance to the operation claim in the authenticated token; the server verifies the persisted rows belong to the current operation and fails closed otherwise.",
+		Description: "Import a C2 profile instance from configuration JSON in an operation accessible to the authenticated Mythic session. " +
+			"Mythic enforces operation permissions for the authenticated token.",
 	}, s.handleImportC2Instance)
 
 	// mythic_c2_host_file - Host a file on C2 profile

@@ -14,19 +14,19 @@ func (s *Server) registerCallbacksTools() {
 	// mythic_get_all_callbacks - List all callbacks
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_all_callbacks",
-		Description: "Get a list of all callbacks (active agent connections) in the current Mythic operation",
+		Description: "Get a list of all callbacks (active agent connections) accessible to the authenticated Mythic session",
 	}, s.handleGetAllCallbacks)
 
 	// mythic_get_active_callbacks - List active callbacks
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_active_callbacks",
-		Description: "Get a list of all active callbacks in the current Mythic operation",
+		Description: "Get a list of all active callbacks accessible to the authenticated Mythic session",
 	}, s.handleGetActiveCallbacks)
 
 	// mythic_get_callback - Get specific callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_callback",
-		Description: "Get details of a specific callback in the current Mythic operation by its display_id (the number shown in the Mythic UI)",
+		Description: "Get details of a specific callback accessible to the authenticated Mythic session by its display_id (the number shown in the Mythic UI)",
 	}, s.handleGetCallback)
 
 	// mythic_update_callback - Update callback
@@ -142,12 +142,6 @@ func (s *Server) handleGetAllCallbacks(ctx context.Context, req *mcp.CallToolReq
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	callbacks = filterByOperationID(callbacks, s.scopedOperationID(), func(cb *types.Callback) int {
-		if cb == nil {
-			return 0
-		}
-		return cb.OperationID
-	})
 
 	data, err := json.MarshalIndent(callbacks, "", "  ")
 	if err != nil {
@@ -169,12 +163,6 @@ func (s *Server) handleGetActiveCallbacks(ctx context.Context, req *mcp.CallTool
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	callbacks = filterByOperationID(callbacks, s.scopedOperationID(), func(cb *types.Callback) int {
-		if cb == nil {
-			return 0
-		}
-		return cb.OperationID
-	})
 
 	data, err := json.MarshalIndent(callbacks, "", "  ")
 	if err != nil {
@@ -195,9 +183,6 @@ func (s *Server) handleGetCallback(ctx context.Context, req *mcp.CallToolRequest
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
-	}
-	if err := s.validateCallbackOperation(callback); err != nil {
-		return nil, nil, err
 	}
 
 	data, err := json.MarshalIndent(callback, "", "  ")
@@ -281,9 +266,6 @@ func (s *Server) handleGetLoadedCommands(ctx context.Context, req *mcp.CallToolR
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
-	if err := s.validateCallbackOperation(callback); err != nil {
-		return nil, nil, err
-	}
 
 	commands, err := s.mythicClient.GetLoadedCommands(ctx, callback.ID)
 	if err != nil {
@@ -350,9 +332,6 @@ func (s *Server) handleGetCallbackTokens(ctx context.Context, req *mcp.CallToolR
 	callback, err := s.mythicClient.GetCallbackByID(ctx, args.CallbackID)
 	if err != nil {
 		return nil, nil, translateError(err)
-	}
-	if err := s.validateCallbackOperation(callback); err != nil {
-		return nil, nil, err
 	}
 
 	tokens, err := s.mythicClient.GetCallbackTokensByCallback(ctx, callback.ID)

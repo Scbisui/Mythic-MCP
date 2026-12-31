@@ -222,10 +222,10 @@ func TestBuildSeedAuthConfigValidation(t *testing.T) {
 		t.Fatal("missing password and token should fail")
 	}
 	if _, err := buildSeedAuthConfig("", "user", "pw", ""); err != nil {
-		t.Fatalf("password mode without expected operation should succeed, got %v", err)
+		t.Fatalf("password mode with removed MYTHIC_EXPECTED_OPERATION env should succeed, got %v", err)
 	}
 	if _, err := buildSeedAuthConfig("", "", "", "mtk_fake"); err != nil {
-		t.Fatalf("token mode without expected operation should succeed, got %v", err)
+		t.Fatalf("token mode with removed MYTHIC_EXPECTED_OPERATION env should succeed, got %v", err)
 	}
 	if _, err := buildSeedAuthConfig("https://mythic.example", "user", "pw", "   "); err != nil {
 		t.Fatalf("whitespace-only token should fall back to password mode, got %v", err)
@@ -248,7 +248,7 @@ func TestAuthenticateSeedClientRejectsNilInputs(t *testing.T) {
 }
 
 func TestVerifyCurrentOperation(t *testing.T) {
-	// A stale/legacy MYTHIC_EXPECTED_OPERATION value must not affect
+	// The removed/ignored MYTHIC_EXPECTED_OPERATION value must not affect
 	// current-operation resolution; whoami is authoritative.
 	t.Setenv("MYTHIC_EXPECTED_OPERATION", "OTHER_OP")
 
@@ -291,7 +291,7 @@ func TestVerifyCurrentOperation(t *testing.T) {
 
 	opID, opName, err := verifyCurrentOperation(context.Background(), client)
 	if err != nil {
-		t.Fatalf("verifyCurrentOperation rejected current operation: %v", err)
+		t.Fatalf("verifyCurrentOperation failed to resolve current operation: %v", err)
 	}
 	if opID != 2 {
 		t.Fatalf("operation ID = %d; want 2", opID)

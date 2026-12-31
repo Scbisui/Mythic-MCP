@@ -11,13 +11,13 @@ Host inventory, network topology mapping.
 
 ## `mythic_get_hosts`
 
-Get all hosts tracked in a specific operation
+Get all hosts tracked in a Mythic operation accessible to the authenticated session
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted. |
+| `operation_id` | `int` | _optional_ | Optional operation ID; passed to Mythic, which enforces access. Omit to use Mythic's current/default operation. |
 
 
 ---
@@ -53,13 +53,13 @@ Get detailed information about a specific host by its hostname
 
 ## `mythic_get_host_network_map`
 
-Get network topology map showing host relationships in an operation
+Get network topology map showing host relationships for an operation accessible to the authenticated session
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted. |
+| `operation_id` | `int` | _optional_ | Optional operation ID; passed to Mythic, which enforces access. Omit to use Mythic's current/default operation. |
 
 
 ---

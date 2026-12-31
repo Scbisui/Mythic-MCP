@@ -100,7 +100,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	server.registerTools()
 
 	// Ensure a usable session before non-auth tool dispatch and record fatal
-	// auto-login failures. Operation scoping remains in the SDK and handlers.
+	// auto-login failures. Operation permissions are enforced by Mythic.
 	mcpServer.AddReceivingMiddleware(server.authenticationMiddleware)
 
 	return server, nil

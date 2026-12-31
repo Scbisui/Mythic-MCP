@@ -50,14 +50,6 @@ func (c *Client) GetScreenshots(ctx context.Context, callbackID int, limit int) 
 		limit = 100 // Default limit
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetScreenshots", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyCallbackOperation(ctx, "GetScreenshots", callbackID, operationID); err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		FileMeta []struct {
 			ID                  int       `graphql:"id"`
@@ -82,25 +74,21 @@ func (c *Client) GetScreenshots(ctx context.Context, callbackID int, limit int) 
 			Task                *struct {
 				CallbackID int `graphql:"callback_id"`
 			} `graphql:"task"`
-		} `graphql:"filemeta(where: {is_screenshot: {_eq: true}, deleted: {_eq: false}, operation_id: {_eq: $operation_id}, task: {callback_id: {_eq: $callback_id}}}, order_by: {timestamp: desc}, limit: $limit)"`
+		} `graphql:"filemeta(where: {is_screenshot: {_eq: true}, deleted: {_eq: false}, task: {callback_id: {_eq: $callback_id}}}, order_by: {timestamp: desc}, limit: $limit)"`
 	}
 
 	variables := map[string]interface{}{
-		"callback_id":  callbackID,
-		"operation_id": operationID,
-		"limit":        limit,
+		"callback_id": callbackID,
+		"limit":       limit,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetScreenshots", err, "failed to query screenshots")
 	}
 
 	screenshots := make([]*FileMeta, 0, len(query.FileMeta))
 	for _, file := range query.FileMeta {
-		if !sameOperationRow(file.OperationID, operationID) {
-			continue
-		}
 		screenshots = append(screenshots, &FileMeta{
 			ID:                  file.ID,
 			AgentFileID:         file.AgentFileID,
@@ -153,11 +141,6 @@ func (c *Client) GetScreenshotByID(ctx context.Context, screenshotID int) (*File
 		return nil, WrapError("GetScreenshotByID", ErrInvalidInput, "screenshot ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetScreenshotByID", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		FileMeta []struct {
 			ID                  int       `graphql:"id"`
@@ -179,15 +162,14 @@ func (c *Client) GetScreenshotByID(ctx context.Context, screenshotID int) (*File
 			Timestamp           time.Time `graphql:"timestamp"`
 			Deleted             bool      `graphql:"deleted"`
 			TaskID              *int      `graphql:"task_id"`
-		} `graphql:"filemeta(where: {id: {_eq: $id}, is_screenshot: {_eq: true}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"filemeta(where: {id: {_eq: $id}, is_screenshot: {_eq: true}})"`
 	}
 
 	variables := map[string]interface{}{
-		"id":           screenshotID,
-		"operation_id": operationID,
+		"id": screenshotID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetScreenshotByID", err, "failed to query screenshot")
 	}
@@ -197,9 +179,6 @@ func (c *Client) GetScreenshotByID(ctx context.Context, screenshotID int) (*File
 	}
 
 	file := query.FileMeta[0]
-	if err := rejectCrossOperationRow("GetScreenshotByID", file.OperationID, operationID, "screenshot"); err != nil {
-		return nil, err
-	}
 	return &FileMeta{
 		ID:                  file.ID,
 		AgentFileID:         file.AgentFileID,
@@ -379,18 +358,9 @@ func (c *Client) GetScreenshotTimeline(ctx context.Context, callbackID int, star
 		return nil, WrapError("GetScreenshotTimeline", ErrInvalidInput, "callback ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetScreenshotTimeline", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyCallbackOperation(ctx, "GetScreenshotTimeline", callbackID, operationID); err != nil {
-		return nil, err
-	}
-
 	// Build query with time filters
 	variables := map[string]interface{}{
-		"callback_id":  callbackID,
-		"operation_id": operationID,
+		"callback_id": callbackID,
 	}
 
 	// GraphQL query structure depends on whether we have time filters
@@ -417,7 +387,7 @@ func (c *Client) GetScreenshotTimeline(ctx context.Context, callbackID int, star
 				Timestamp           time.Time `graphql:"timestamp"`
 				Deleted             bool      `graphql:"deleted"`
 				TaskID              *int      `graphql:"task_id"`
-			} `graphql:"filemeta(where: {is_screenshot: {_eq: true}, deleted: {_eq: false}, operation_id: {_eq: $operation_id}, task: {callback_id: {_eq: $callback_id}}, timestamp: {_gte: $start_time, _lte: $end_time}}, order_by: {timestamp: asc})"`
+			} `graphql:"filemeta(where: {is_screenshot: {_eq: true}, deleted: {_eq: false}, task: {callback_id: {_eq: $callback_id}}, timestamp: {_gte: $start_time, _lte: $end_time}}, order_by: {timestamp: asc})"`
 		}
 
 		variables["start_time"] = timestamp(startTime.Format(time.RFC3339))
@@ -430,9 +400,6 @@ func (c *Client) GetScreenshotTimeline(ctx context.Context, callbackID int, star
 
 		screenshots := make([]*FileMeta, 0, len(query.FileMeta))
 		for _, file := range query.FileMeta {
-			if !sameOperationRow(file.OperationID, operationID) {
-				continue
-			}
 			screenshots = append(screenshots, &FileMeta{
 				ID:                  file.ID,
 				AgentFileID:         file.AgentFileID,
@@ -480,7 +447,7 @@ func (c *Client) GetScreenshotTimeline(ctx context.Context, callbackID int, star
 				Timestamp           time.Time `graphql:"timestamp"`
 				Deleted             bool      `graphql:"deleted"`
 				TaskID              *int      `graphql:"task_id"`
-			} `graphql:"filemeta(where: {is_screenshot: {_eq: true}, deleted: {_eq: false}, operation_id: {_eq: $operation_id}, task: {callback_id: {_eq: $callback_id}}, timestamp: {_gte: $start_time}}, order_by: {timestamp: asc})"`
+			} `graphql:"filemeta(where: {is_screenshot: {_eq: true}, deleted: {_eq: false}, task: {callback_id: {_eq: $callback_id}}, timestamp: {_gte: $start_time}}, order_by: {timestamp: asc})"`
 		}
 
 		variables["start_time"] = timestamp(startTime.Format(time.RFC3339))
@@ -492,9 +459,6 @@ func (c *Client) GetScreenshotTimeline(ctx context.Context, callbackID int, star
 
 		screenshots := make([]*FileMeta, 0, len(query.FileMeta))
 		for _, file := range query.FileMeta {
-			if !sameOperationRow(file.OperationID, operationID) {
-				continue
-			}
 			screenshots = append(screenshots, &FileMeta{
 				ID:                  file.ID,
 				AgentFileID:         file.AgentFileID,
@@ -542,7 +506,7 @@ func (c *Client) GetScreenshotTimeline(ctx context.Context, callbackID int, star
 				Timestamp           time.Time `graphql:"timestamp"`
 				Deleted             bool      `graphql:"deleted"`
 				TaskID              *int      `graphql:"task_id"`
-			} `graphql:"filemeta(where: {is_screenshot: {_eq: true}, deleted: {_eq: false}, operation_id: {_eq: $operation_id}, task: {callback_id: {_eq: $callback_id}}, timestamp: {_lte: $end_time}}, order_by: {timestamp: asc})"`
+			} `graphql:"filemeta(where: {is_screenshot: {_eq: true}, deleted: {_eq: false}, task: {callback_id: {_eq: $callback_id}}, timestamp: {_lte: $end_time}}, order_by: {timestamp: asc})"`
 		}
 
 		variables["end_time"] = timestamp(endTime.Format(time.RFC3339))
@@ -554,9 +518,6 @@ func (c *Client) GetScreenshotTimeline(ctx context.Context, callbackID int, star
 
 		screenshots := make([]*FileMeta, 0, len(query.FileMeta))
 		for _, file := range query.FileMeta {
-			if !sameOperationRow(file.OperationID, operationID) {
-				continue
-			}
 			screenshots = append(screenshots, &FileMeta{
 				ID:                  file.ID,
 				AgentFileID:         file.AgentFileID,

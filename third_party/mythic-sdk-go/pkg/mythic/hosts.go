@@ -37,7 +37,7 @@ func (c *Client) GetHosts(ctx context.Context, operationID int) ([]*types.HostIn
 		return nil, err
 	}
 
-	// Use current operation if not specified; reject mismatched explicit op ID.
+	// Use current operation if not specified.
 	operationID, err := c.resolveOperationFor(ctx, "GetHosts", operationID)
 	if err != nil {
 		return nil, err
@@ -70,10 +70,6 @@ func (c *Client) GetHosts(ctx context.Context, operationID int) ([]*types.HostIn
 
 	hosts := make([]*types.HostInfo, 0, len(query.Callback))
 	for i, cbData := range query.Callback {
-		if !sameOperationRow(cbData.OperationID, operationID) {
-			return nil, WrapError("GetHosts", ErrPermissionDenied,
-				fmt.Sprintf("host %s belongs to operation %d, not current operation %d", cbData.Host, cbData.OperationID, operationID))
-		}
 		ts, _ := parseTimestamp(cbData.LastCheckin)
 		// Prefer the callback's v4 display_id so the ID returned by GetHosts
 		// can be passed back to GetHostByID. Fall back to a deterministic
@@ -124,12 +120,60 @@ func (c *Client) GetHostByID(ctx context.Context, hostID int) (*types.HostInfo, 
 		return nil, WrapError("GetHostByID", ErrInvalidInput, "host ID is required")
 	}
 
-	operationID, err := c.resolveCurrentOperationID(ctx)
-	if err != nil {
-		return nil, WrapError("GetHostByID", err, "failed to determine current operation")
+	// Mythic has no dedicated host table. Look up a callback by v4 display_id
+	// (the ID surfaced by GetHosts) or, for backward compatibility, by its
+	// internal id.
+	var query struct {
+		Callback []struct {
+			ID           int    `graphql:"id"`
+			DisplayID    int    `graphql:"display_id"`
+			Host         string `graphql:"host"`
+			IP           string `graphql:"ip"`
+			Domain       string `graphql:"domain"`
+			Os           string `graphql:"os"`
+			Architecture string `graphql:"architecture"`
+			OperationID  int    `graphql:"operation_id"`
+			LastCheckin  string `graphql:"last_checkin"`
+		} `graphql:"callback(where: {_or: [{display_id: {_eq: $host_id}}, {id: {_eq: $host_id}}]}, order_by: {display_id: asc})"`
 	}
 
-	return c.GetHostByIDByOperation(ctx, hostID, operationID)
+	variables := map[string]interface{}{
+		"host_id": hostID,
+	}
+
+	err := c.executeQuery(ctx, &query, variables)
+	if err != nil {
+		return nil, WrapError("GetHostByID", err, "failed to query host")
+	}
+
+	if len(query.Callback) == 0 {
+		return nil, WrapError("GetHostByID", ErrNotFound, fmt.Sprintf("host %d not found", hostID))
+	}
+
+	// Prefer an exact display_id match when both display and internal IDs
+	// exist in the result set.
+	cbData := query.Callback[0]
+	for _, candidate := range query.Callback {
+		cbData = candidate
+		if candidate.DisplayID == hostID && hostID != 0 {
+			break
+		}
+	}
+	ts, _ := parseTimestamp(cbData.LastCheckin)
+	resultID := cbData.DisplayID
+	if resultID == 0 {
+		resultID = cbData.ID
+	}
+	return &types.HostInfo{
+		ID:           resultID,
+		Hostname:     cbData.Host,
+		IP:           cbData.IP,
+		Domain:       cbData.Domain,
+		OS:           cbData.Os,
+		Architecture: cbData.Architecture,
+		OperationID:  cbData.OperationID,
+		Timestamp:    ts,
+	}, nil
 }
 
 // GetHostByIDByOperation retrieves a specific host by its database/display ID,
@@ -149,7 +193,7 @@ func (c *Client) GetHostByIDByOperation(ctx context.Context, hostID, operationID
 
 	// Mythic has no dedicated host table. Look up a callback by v4 display_id
 	// (the ID surfaced by GetHosts) or, for backward compatibility, by its
-	// internal id. Always constrain the query to the verified operation.
+	// internal id.
 	var query struct {
 		Callback []struct {
 			ID           int    `graphql:"id"`
@@ -179,19 +223,13 @@ func (c *Client) GetHostByIDByOperation(ctx context.Context, hostID, operationID
 	}
 
 	// Prefer an exact display_id match when both display and internal IDs
-	// exist in the result set. Ignore rows that report a different operation.
+	// exist in the result set.
 	cbData := query.Callback[0]
 	for _, candidate := range query.Callback {
-		if candidate.OperationID != operationID {
-			continue
-		}
 		cbData = candidate
 		if candidate.DisplayID == hostID && hostID != 0 {
 			break
 		}
-	}
-	if cbData.OperationID != operationID {
-		return nil, WrapError("GetHostByID", ErrNotFound, fmt.Sprintf("host %d not found in operation %d", hostID, operationID))
 	}
 	ts, _ := parseTimestamp(cbData.LastCheckin)
 	resultID := cbData.DisplayID
@@ -238,12 +276,51 @@ func (c *Client) GetHostByHostname(ctx context.Context, hostname string) (*types
 		return nil, WrapError("GetHostByHostname", ErrInvalidInput, "hostname is required")
 	}
 
-	operationID, err := c.resolveCurrentOperationID(ctx)
-	if err != nil {
-		return nil, WrapError("GetHostByHostname", err, "failed to determine current operation")
+	// Hosts are derived from callbacks — find the most recent callback
+	// matching this hostname.
+	var query struct {
+		Callback []struct {
+			ID           int    `graphql:"id"`
+			DisplayID    int    `graphql:"display_id"`
+			Host         string `graphql:"host"`
+			IP           string `graphql:"ip"`
+			Domain       string `graphql:"domain"`
+			Os           string `graphql:"os"`
+			Architecture string `graphql:"architecture"`
+			OperationID  int    `graphql:"operation_id"`
+			LastCheckin  string `graphql:"last_checkin"`
+		} `graphql:"callback(where: {host: {_ilike: $hostname}}, order_by: {last_checkin: desc}, limit: 1)"`
 	}
 
-	return c.GetHostByHostnameByOperation(ctx, hostname, operationID)
+	variables := map[string]interface{}{
+		"hostname": hostname,
+	}
+
+	err := c.executeQuery(ctx, &query, variables)
+	if err != nil {
+		return nil, WrapError("GetHostByHostname", err, "failed to query host")
+	}
+
+	if len(query.Callback) == 0 {
+		return nil, WrapError("GetHostByHostname", ErrNotFound, fmt.Sprintf("host '%s' not found", hostname))
+	}
+
+	cbData := query.Callback[0]
+	ts, _ := parseTimestamp(cbData.LastCheckin)
+	resultID := cbData.DisplayID
+	if resultID == 0 {
+		resultID = cbData.ID
+	}
+	return &types.HostInfo{
+		ID:           resultID,
+		Hostname:     cbData.Host,
+		IP:           cbData.IP,
+		Domain:       cbData.Domain,
+		OS:           cbData.Os,
+		Architecture: cbData.Architecture,
+		OperationID:  cbData.OperationID,
+		Timestamp:    ts,
+	}, nil
 }
 
 // GetHostByHostnameByOperation finds a host by its hostname within a specific
@@ -262,7 +339,7 @@ func (c *Client) GetHostByHostnameByOperation(ctx context.Context, hostname stri
 	}
 
 	// Hosts are derived from callbacks — find the most recent callback
-	// matching this hostname in the verified operation.
+	// matching this hostname.
 	var query struct {
 		Callback []struct {
 			ID           int    `graphql:"id"`
@@ -287,9 +364,8 @@ func (c *Client) GetHostByHostnameByOperation(ctx context.Context, hostname stri
 		return nil, WrapError("GetHostByHostname", err, "failed to query host")
 	}
 
-	if len(query.Callback) == 0 || query.Callback[0].OperationID != operationID {
-		return nil, WrapError("GetHostByHostname", ErrNotFound,
-			fmt.Sprintf("host '%s' not found in operation %d", hostname, operationID))
+	if len(query.Callback) == 0 {
+		return nil, WrapError("GetHostByHostname", ErrNotFound, fmt.Sprintf("host '%s' not found", hostname))
 	}
 
 	cbData := query.Callback[0]
@@ -348,12 +424,80 @@ func (c *Client) GetCallbacksForHost(ctx context.Context, hostname string) ([]*t
 		return nil, WrapError("GetCallbacksForHost", ErrInvalidInput, "hostname is required")
 	}
 
-	operationID, err := c.resolveCurrentOperationID(ctx)
-	if err != nil {
-		return nil, WrapError("GetCallbacksForHost", err, "failed to determine current operation")
+	// Query callbacks by matching hostname directly
+	var query struct {
+		Callback []struct {
+			ID                  int    `graphql:"id"`
+			DisplayID           int    `graphql:"display_id"`
+			AgentCallbackID     string `graphql:"agent_callback_id"`
+			InitCallback        string `graphql:"init_callback"`
+			LastCheckin         string `graphql:"last_checkin"`
+			User                string `graphql:"user"`
+			Host                string `graphql:"host"`
+			PID                 int    `graphql:"pid"`
+			IP                  string `graphql:"ip"`
+			ExternalIP          string `graphql:"external_ip"`
+			ProcessName         string `graphql:"process_name"`
+			Description         string `graphql:"description"`
+			OperatorID          int    `graphql:"operator_id"`
+			Active              bool   `graphql:"active"`
+			RegisteredPayloadID int    `graphql:"registered_payload_id"`
+			IntegrityLevel      int    `graphql:"integrity_level"`
+			Locked              bool   `graphql:"locked"`
+			OperationID         int    `graphql:"operation_id"`
+			SleepInfo           string `graphql:"sleep_info"`
+			Architecture        string `graphql:"architecture"`
+			Domain              string `graphql:"domain"`
+			Os                  string `graphql:"os"`
+		} `graphql:"callback(where: {host: {_ilike: $hostname}}, order_by: {last_checkin: desc})"`
 	}
 
-	return c.GetCallbacksForHostByOperation(ctx, hostname, operationID)
+	variables := map[string]interface{}{
+		"hostname": hostname,
+	}
+
+	err := c.executeQuery(ctx, &query, variables)
+	if err != nil {
+		return nil, WrapError("GetCallbacksForHost", err, "failed to query callbacks")
+	}
+
+	callbacks := make([]*types.Callback, len(query.Callback))
+	for i, cbData := range query.Callback {
+		// Convert IP string to []string for types.Callback
+		ips := []string{}
+		if cbData.IP != "" {
+			ips = []string{cbData.IP}
+		}
+
+		initCb, _ := parseTimestamp(cbData.InitCallback)
+		lastCb, _ := parseTimestamp(cbData.LastCheckin)
+		callbacks[i] = &types.Callback{
+			ID:                  cbData.ID,
+			DisplayID:           cbData.DisplayID,
+			AgentCallbackID:     cbData.AgentCallbackID,
+			InitCallback:        initCb,
+			LastCheckin:         lastCb,
+			User:                cbData.User,
+			Host:                cbData.Host,
+			PID:                 cbData.PID,
+			IP:                  ips,
+			ExternalIP:          cbData.ExternalIP,
+			ProcessName:         cbData.ProcessName,
+			Description:         cbData.Description,
+			OperatorID:          cbData.OperatorID,
+			Active:              cbData.Active,
+			RegisteredPayloadID: cbData.RegisteredPayloadID,
+			IntegrityLevel:      types.CallbackIntegrityLevel(cbData.IntegrityLevel),
+			Locked:              cbData.Locked,
+			OperationID:         cbData.OperationID,
+			SleepInfo:           cbData.SleepInfo,
+			Architecture:        cbData.Architecture,
+			Domain:              cbData.Domain,
+			OS:                  cbData.Os,
+		}
+	}
+
+	return callbacks, nil
 }
 
 // GetCallbacksForHostByOperation retrieves callbacks on a hostname scoped to a
@@ -409,11 +553,8 @@ func (c *Client) GetCallbacksForHostByOperation(ctx context.Context, hostname st
 		return nil, WrapError("GetCallbacksForHost", err, "failed to query callbacks")
 	}
 
-	callbacks := make([]*types.Callback, 0, len(query.Callback))
-	for _, cbData := range query.Callback {
-		if cbData.OperationID != operationID {
-			continue
-		}
+	callbacks := make([]*types.Callback, len(query.Callback))
+	for i, cbData := range query.Callback {
 		// Convert IP string to []string for types.Callback
 		ips := []string{}
 		if cbData.IP != "" {
@@ -422,7 +563,7 @@ func (c *Client) GetCallbacksForHostByOperation(ctx context.Context, hostname st
 
 		initCb, _ := parseTimestamp(cbData.InitCallback)
 		lastCb, _ := parseTimestamp(cbData.LastCheckin)
-		callbacks = append(callbacks, &types.Callback{
+		callbacks[i] = &types.Callback{
 			ID:                  cbData.ID,
 			DisplayID:           cbData.DisplayID,
 			AgentCallbackID:     cbData.AgentCallbackID,
@@ -445,7 +586,7 @@ func (c *Client) GetCallbacksForHostByOperation(ctx context.Context, hostname st
 			Architecture:        cbData.Architecture,
 			Domain:              cbData.Domain,
 			OS:                  cbData.Os,
-		})
+		}
 	}
 
 	return callbacks, nil
@@ -487,7 +628,7 @@ func (c *Client) GetHostNetworkMap(ctx context.Context, operationID int) (*types
 		return nil, err
 	}
 
-	// Use current operation if not specified; reject mismatched explicit op ID.
+	// Use current operation if not specified.
 	operationID, err := c.resolveOperationFor(ctx, "GetHostNetworkMap", operationID)
 	if err != nil {
 		return nil, err
@@ -499,7 +640,7 @@ func (c *Client) GetHostNetworkMap(ctx context.Context, operationID int) (*types
 		return nil, WrapError("GetHostNetworkMap", err, "failed to get hosts")
 	}
 
-	// Enrich each host with callback information scoped to this operation.
+	// Enrich each host with callback information within this operation.
 	for _, host := range hosts {
 		callbacks, err := c.GetCallbacksForHostByOperation(ctx, host.Hostname, operationID)
 		if err != nil {

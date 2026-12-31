@@ -71,12 +71,11 @@ func TestE2E_Callbacks_GetAllCallbacks(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_all_callbacks")
 	require.NotEmpty(t, content, "expected callbacks in the operation")
-	requireItemsScopedToOperation(t, "mythic_get_all_callbacks", content, operationID, "all_callbacks")
-	first := itemMap(content, 0)
-	require.NotNil(t, first)
+	requireItemsWithOperationID(t, "mythic_get_all_callbacks", content, operationID, "all_callbacks")
+	first := firstItemForOperation(content, operationID)
+	require.NotNil(t, first, "expected a callback in test operation %d", operationID)
 	assert.NotZero(t, mapInt(first, "display_id"))
-	assert.Equal(t, operationID, mapInt(first, "operation_id"))
-	logEvidence(t, "mythic_get_all_callbacks", append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "count", len(content)}, callbackEvidenceFields(first)...)...)
+	logEvidence(t, "mythic_get_all_callbacks", append([]any{"operation_id", operationID, "session_operation_id", operationID, "count", len(content)}, callbackEvidenceFields(first)...)...)
 }
 
 // TestE2E_Callbacks_GetActiveCallbacks tests listing active callbacks
@@ -88,12 +87,11 @@ func TestE2E_Callbacks_GetActiveCallbacks(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_active_callbacks")
 	require.NotEmpty(t, content, "expected active callbacks in the operation")
-	requireItemsScopedToOperation(t, "mythic_get_active_callbacks", content, operationID, "active_callbacks")
-	first := itemMap(content, 0)
-	require.NotNil(t, first)
+	requireItemsWithOperationID(t, "mythic_get_active_callbacks", content, operationID, "active_callbacks")
+	first := firstItemForOperation(content, operationID)
+	require.NotNil(t, first, "expected an active callback in test operation %d", operationID)
 	assert.True(t, mapBool(first, "active"))
-	assert.Equal(t, operationID, mapInt(first, "operation_id"))
-	logEvidence(t, "mythic_get_active_callbacks", append([]any{"operation_id", operationID, "pinned_operation_id", operationID, "count", len(content)}, callbackEvidenceFields(first)...)...)
+	logEvidence(t, "mythic_get_active_callbacks", append([]any{"operation_id", operationID, "session_operation_id", operationID, "count", len(content)}, callbackEvidenceFields(first)...)...)
 }
 
 // TestE2E_Callbacks_GetCallback tests getting specific callback
@@ -118,7 +116,7 @@ func TestE2E_Callbacks_GetCallback(t *testing.T) {
 	assert.Equal(t, callback.Host, mapString(meta, "host"))
 	assert.Equal(t, callback.User, mapString(meta, "user"))
 	assert.Equal(t, operationID, mapInt(meta, "operation_id"))
-	logEvidence(t, "mythic_get_callback", append([]any{"operation_id", operationID, "pinned_operation_id", operationID}, callbackEvidenceFields(meta)...)...)
+	logEvidence(t, "mythic_get_callback", append([]any{"operation_id", operationID, "session_operation_id", operationID}, callbackEvidenceFields(meta)...)...)
 }
 
 // TestE2E_Callbacks_UpdateCallback tests updating callback properties and
@@ -200,7 +198,7 @@ func TestE2E_Callbacks_GetLoadedCommands(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_loaded_commands")
 	require.NotEmpty(t, content, "seeded callback %d should have loaded commands", cb.DisplayID)
-	requireItemsScopedToOperation(t, "mythic_get_loaded_commands", content, operationID, "loaded_commands")
+	requireItemsInOperation(t, "mythic_get_loaded_commands", content, operationID, "loaded_commands")
 
 	names := make([]string, 0, 5)
 	for i := 0; i < len(content) && i < 5; i++ {
@@ -212,7 +210,7 @@ func TestE2E_Callbacks_GetLoadedCommands(t *testing.T) {
 	logEvidence(t, "mythic_get_loaded_commands",
 		"callback", cb.DisplayID,
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"count", len(content),
 		"first_commands", names)
 }
@@ -270,7 +268,7 @@ func TestE2E_Callbacks_GetCallbackTokens(t *testing.T) {
 	})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_callback_tokens")
-	requireItemsScopedToOperation(t, "mythic_get_callback_tokens", content, operationID, "callback_tokens")
+	requireItemsInOperation(t, "mythic_get_callback_tokens", content, operationID, "callback_tokens")
 	fields := []any{"callback", callback.DisplayID, "operation_id", operationID, "count", len(content)}
 	if len(content) > 0 {
 		first := itemMap(content, 0)
@@ -392,13 +390,13 @@ func TestE2E_Callbacks_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	allCallbacks := requireContentList(t, allResult, "mythic_get_all_callbacks")
 	require.NotEmpty(t, allCallbacks)
-	requireItemsScopedToOperation(t, "mythic_get_all_callbacks", allCallbacks, operationID, "all_callbacks")
+	requireItemsWithOperationID(t, "mythic_get_all_callbacks", allCallbacks, operationID, "all_callbacks")
 
 	activeResult, err := setup.CallMCPTool("mythic_get_active_callbacks", map[string]interface{}{})
 	require.NoError(t, err)
 	activeCallbacks := requireContentList(t, activeResult, "mythic_get_active_callbacks")
 	require.NotEmpty(t, activeCallbacks)
-	requireItemsScopedToOperation(t, "mythic_get_active_callbacks", activeCallbacks, operationID, "active_callbacks")
+	requireItemsWithOperationID(t, "mythic_get_active_callbacks", activeCallbacks, operationID, "active_callbacks")
 
 	callbacks, ok := requireCallbacksOrReturn(t, setup, 1)
 	if !ok {
@@ -445,14 +443,14 @@ func TestE2E_Callbacks_FullWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	cmds := requireContentList(t, cmdsResult, "mythic_get_loaded_commands")
 	require.NotEmpty(t, cmds)
-	requireItemsScopedToOperation(t, "mythic_get_loaded_commands", cmds, operationID, "loaded_commands")
+	requireItemsInOperation(t, "mythic_get_loaded_commands", cmds, operationID, "loaded_commands")
 
 	tokensResult, err := setup.CallMCPTool("mythic_get_callback_tokens", map[string]interface{}{
 		"callback_id": callback.DisplayID,
 	})
 	require.NoError(t, err)
 	tokens := requireContentList(t, tokensResult, "mythic_get_callback_tokens")
-	requireItemsScopedToOperation(t, "mythic_get_callback_tokens", tokens, operationID, "callback_tokens")
+	requireItemsInOperation(t, "mythic_get_callback_tokens", tokens, operationID, "callback_tokens")
 
 	exportResult, err := setup.CallMCPTool("mythic_export_callback_config", map[string]interface{}{
 		"callback_id": callback.DisplayID,
@@ -470,7 +468,7 @@ func TestE2E_Callbacks_FullWorkflow(t *testing.T) {
 
 	logEvidence(t, "callbacks_full_workflow",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"all_callbacks", len(allCallbacks),
 		"active_callbacks", len(activeCallbacks),
 		"callback", callback.DisplayID,

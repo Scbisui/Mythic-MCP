@@ -1,6 +1,6 @@
 # Mythic MCP Skill References
 
-Reference material for the `mythic-mcp` Agent Skill. All content assumes the Mythic MCP Server is connected and operates in the authenticated session's current Mythic v4 operation.
+Reference material for the `mythic-mcp` Agent Skill. All content assumes the Mythic MCP Server is connected and operation access is governed by the Mythic C2 server's platform permissions, scopes, and API token operation binding.
 
 ## How to load these references
 
@@ -8,7 +8,7 @@ Load files on demand to save context:
 
 1. Read [SKILL.md](../SKILL.md) for operating rules and safety boundaries.
 2. Read the focused guidance below only when needed:
-   - Configuration, auth modes, scopes, operation isolation, guardrails → [Authentication & security](authentication-security.md)
+   - Configuration, auth modes, scopes, Mythic-managed operation permissions, guardrails → [Authentication & security](authentication-security.md)
    - Result shapes, IDs, task/output semantics, command parameters, manual helper → [Conventions](conventions.md)
    - End-to-end numbered playbooks → [Workflows](workflows.md)
    - Error diagnosis → [Troubleshooting](troubleshooting.md)
@@ -23,7 +23,7 @@ Do not load every tool page at once unless the task requires a broad tool audit.
 
 | Document | Contents |
 |---|---|
-| [Authentication & security](authentication-security.md) | Environment variables, API token vs username/password modes, JWT caveat, scopes, auth tool behavior, operation scoping/isolation and fail-closed filtering, agent guardrails |
+| [Authentication & security](authentication-security.md) | Environment variables, API token vs username/password modes, JWT caveat, scopes, auth tool behavior, Mythic-managed operation permissions, agent guardrails |
 | [Conventions](conventions.md) | MCP result shape, `{items, count}` lists, error classes, display vs internal IDs, task statuses/wait/output/bulk semantics, command `params`, manual JSON helper |
 | [Workflows](workflows.md) | Session preflight, tasking/output, script-only/cross-type/bulk tasking, inventory, payload/C2 lifecycle, evidence/tagging, docs lookup, API token lifecycle, safe manual testing |
 | [Troubleshooting](troubleshooting.md) | Authentication/scope/operation errors, not found, token-mode rejections, empty lists, task timeouts/output decoding, unavailable tools, docs server, bulk partial failures, large output, manual script issues |
@@ -53,7 +53,7 @@ Do not load every tool page at once unless the task requires a broad tool audit.
 
 ## Scope reminder
 
-- Operate only within the current Mythic operation; isolation is enforced by Mythic platform permissions, scopes, and API token binding.
-- Never attempt cross-operation access or operation switching.
+- Operate only within the operator-approved Mythic operation scope; operation access is enforced by Mythic platform permissions, scopes, and API token binding.
+- Never attempt to switch operations or probe IDs outside the approved scope.
 - Never expose secrets (API tokens, passwords, credential values, signed download URLs) in responses or logs.
-- Tool availability is limited to the catalog in [tool-index.md](tool-index.md); operation/operator management, cross-operation list endpoints, and global C2 listener start/stop/profile-output tools do not exist.
+- Tool availability is limited to the catalog in [tool-index.md](tool-index.md); operation/operator management and global C2 listener start/stop/profile-output tools do not exist.

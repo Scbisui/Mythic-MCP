@@ -111,14 +111,6 @@ func (c *Client) GetLoadedCommands(ctx context.Context, callbackID int) ([]*type
 		return nil, WrapError("GetLoadedCommands", ErrInvalidInput, "callback ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetLoadedCommands", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyCallbackOperation(ctx, "GetLoadedCommands", callbackID, operationID); err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		LoadedCommands []struct {
 			ID         int `graphql:"id"`
@@ -142,25 +134,21 @@ func (c *Client) GetLoadedCommands(ctx context.Context, callbackID int) ([]*type
 					Name string `graphql:"name"`
 				} `graphql:"payloadtype"`
 			} `graphql:"command"`
-		} `graphql:"loadedcommands(where: {callback_id: {_eq: $callback_id}, callback: {operation_id: {_eq: $operation_id}}}, order_by: {command: {cmd: asc}})"`
+		} `graphql:"loadedcommands(where: {callback_id: {_eq: $callback_id}}, order_by: {command: {cmd: asc}})"`
 	}
 
 	variables := map[string]interface{}{
-		"callback_id":  callbackID,
-		"operation_id": operationID,
+		"callback_id": callbackID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetLoadedCommands", err, "failed to query loaded commands")
 	}
 
-	loadedCommands := make([]*types.LoadedCommand, 0, len(query.LoadedCommands))
-	for _, lc := range query.LoadedCommands {
-		if !sameOperationRow(lc.Callback.OperationID, operationID) {
-			continue
-		}
-		loadedCommands = append(loadedCommands, &types.LoadedCommand{
+	loadedCommands := make([]*types.LoadedCommand, len(query.LoadedCommands))
+	for i, lc := range query.LoadedCommands {
+		loadedCommands[i] = &types.LoadedCommand{
 			ID:          lc.ID,
 			CommandID:   lc.CommandID,
 			CallbackID:  lc.CallbackID,
@@ -178,7 +166,7 @@ func (c *Client) GetLoadedCommands(ctx context.Context, callbackID int) ([]*type
 				Author:          lc.Command.Author,
 				ScriptOnly:      lc.Command.ScriptOnly,
 			},
-		})
+		}
 	}
 
 	return loadedCommands, nil

@@ -120,7 +120,7 @@ func TestE2E_Credentials_CreateAndManage(t *testing.T) {
 		"deleted_flag", deletedCred.Deleted)
 }
 
-// TestE2E_Credentials_GetCredentials tests listing credentials scoped to the current operation
+// TestE2E_Credentials_GetCredentials tests listing credentials
 func TestE2E_Credentials_GetCredentials(t *testing.T) {
 	setup := SetupE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
@@ -146,7 +146,7 @@ func TestE2E_Credentials_GetCredentials(t *testing.T) {
 	result, err := setup.CallMCPTool("mythic_get_credentials", map[string]interface{}{})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_credentials")
-	requireItemsScopedToOperation(t, "mythic_get_credentials", content, operationID, "credentials_list")
+	requireItemsWithOperationID(t, "mythic_get_credentials", content, operationID, "credentials_list")
 	require.NotEmpty(t, content, "expected created credential in operation %d", operationID)
 	require.True(t, listContainsIntField(content, "id", credID), "created credential %d should be listed", credID)
 
@@ -164,7 +164,7 @@ func TestE2E_Credentials_GetCredentials(t *testing.T) {
 	assert.Equal(t, operationID, mapInt(created, "operation_id"))
 	logEvidence(t, "mythic_get_credentials",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"returned_count", len(content),
 		"created_found", true,
 		"credential_id", mapInt(created, "id"),
@@ -271,7 +271,7 @@ func TestE2E_Artifacts_GetArtifacts(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_artifacts")
 	require.NotEmpty(t, content)
-	requireItemsScopedToOperation(t, "mythic_get_artifacts", content, operationID, "artifacts_list")
+	requireItemsWithOperationID(t, "mythic_get_artifacts", content, operationID, "artifacts_list")
 	require.True(t, listContainsIntField(content, "id", artifactID), "created artifact %d should be listed", artifactID)
 
 	var listed map[string]interface{}
@@ -287,7 +287,7 @@ func TestE2E_Artifacts_GetArtifacts(t *testing.T) {
 	assert.Equal(t, operationID, mapInt(listed, "operation_id"))
 	logEvidence(t, "mythic_get_artifacts",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"count", len(content),
 		"created_found", true,
 		"artifact_id", mapInt(listed, "id"),
@@ -324,22 +324,29 @@ func TestE2E_Artifacts_GetByHost(t *testing.T) {
 	})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_host_artifacts")
-	requireItemsScopedToOperation(t, "mythic_get_host_artifacts", content, operationID, "host_artifacts")
+	requireItemsWithOperationID(t, "mythic_get_host_artifacts", content, operationID, "host_artifacts")
 	require.True(t, listContainsIntField(content, "id", artifactID), "host artifacts should include %d", artifactID)
-	first := itemMap(content, 0)
-	require.NotNil(t, first)
-	assert.Equal(t, hostStr, mapString(first, "host"))
-	assert.Equal(t, operationID, mapInt(first, "operation_id"))
+	var created map[string]interface{}
+	for _, raw := range content {
+		m, _ := raw.(map[string]interface{})
+		if mapInt(m, "id") == artifactID {
+			created = m
+			break
+		}
+	}
+	require.NotNil(t, created)
+	assert.Equal(t, hostStr, mapString(created, "host"))
+	assert.Equal(t, operationID, mapInt(created, "operation_id"))
 	logEvidence(t, "mythic_get_host_artifacts",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"host", hostStr,
 		"count", len(content),
 		"created_found", true,
-		"artifact_id", mapInt(first, "id"),
-		"artifact_text", mapString(first, "artifact_text"),
-		"base_artifact", mapString(first, "base_artifact"),
-		"row_operation_id", mapInt(first, "operation_id"))
+		"artifact_id", mapInt(created, "id"),
+		"artifact_text", mapString(created, "artifact_text"),
+		"base_artifact", mapString(created, "base_artifact"),
+		"row_operation_id", mapInt(created, "operation_id"))
 }
 
 // TestE2E_Artifacts_GetByType tests filtering by artifact type
@@ -369,23 +376,30 @@ func TestE2E_Artifacts_GetByType(t *testing.T) {
 	})
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_artifacts_by_type")
-	requireItemsScopedToOperation(t, "mythic_get_artifacts_by_type", content, operationID, "artifacts_by_type")
+	requireItemsWithOperationID(t, "mythic_get_artifacts_by_type", content, operationID, "artifacts_by_type")
 	require.True(t, listContainsIntField(content, "id", artifactID), "type filter %s should include artifact %d", baseArtifact, artifactID)
-	first := itemMap(content, 0)
-	require.NotNil(t, first)
-	assert.Equal(t, baseArtifact, mapString(first, "base_artifact"))
-	assert.Equal(t, operationID, mapInt(first, "operation_id"))
+	var created map[string]interface{}
+	for _, raw := range content {
+		m, _ := raw.(map[string]interface{})
+		if mapInt(m, "id") == artifactID {
+			created = m
+			break
+		}
+	}
+	require.NotNil(t, created)
+	assert.Equal(t, baseArtifact, mapString(created, "base_artifact"))
+	assert.Equal(t, operationID, mapInt(created, "operation_id"))
 	logEvidence(t, "mythic_get_artifacts_by_type",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"artifact_type", baseArtifact,
 		"count", len(content),
 		"created_found", true,
-		"artifact_id", mapInt(first, "id"),
-		"artifact_text", mapString(first, "artifact_text"),
-		"base_artifact", mapString(first, "base_artifact"),
-		"host", mapString(first, "host"),
-		"row_operation_id", mapInt(first, "operation_id"))
+		"artifact_id", mapInt(created, "id"),
+		"artifact_text", mapString(created, "artifact_text"),
+		"base_artifact", mapString(created, "base_artifact"),
+		"host", mapString(created, "host"),
+		"row_operation_id", mapInt(created, "operation_id"))
 }
 
 // TestE2E_CredentialsArtifacts_ErrorHandling tests error scenarios
@@ -483,13 +497,13 @@ func TestE2E_CredentialsArtifacts_FullWorkflow(t *testing.T) {
 	allCredsResult, err := setup.CallMCPTool("mythic_get_credentials", map[string]interface{}{})
 	require.NoError(t, err)
 	allCreds := requireContentList(t, allCredsResult, "mythic_get_credentials")
-	requireItemsScopedToOperation(t, "mythic_get_credentials", allCreds, operationID, "workflow_credentials")
+	requireItemsWithOperationID(t, "mythic_get_credentials", allCreds, operationID, "workflow_credentials")
 	require.True(t, listContainsIntField(allCreds, "id", credID))
 
 	allArtsResult, err := setup.CallMCPTool("mythic_get_artifacts", map[string]interface{}{})
 	require.NoError(t, err)
 	allArts := requireContentList(t, allArtsResult, "mythic_get_artifacts")
-	requireItemsScopedToOperation(t, "mythic_get_artifacts", allArts, operationID, "workflow_artifacts")
+	requireItemsWithOperationID(t, "mythic_get_artifacts", allArts, operationID, "workflow_artifacts")
 	require.True(t, listContainsIntField(allArts, "id", artID))
 
 	updatedCredComment := "Updated workflow test"

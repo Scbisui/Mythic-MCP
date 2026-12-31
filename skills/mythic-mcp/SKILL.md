@@ -1,17 +1,17 @@
 ---
 name: mythic-mcp
-description: Operate in the authenticated session's current Mythic v4 operation through the operation-scoped Mythic MCP Server - callbacks, tasks, payloads, files, credentials, artifacts, hosts, processes, tags, C2 profiles, documentation, and related workflows. Use when an agent must inspect or act on Mythic C2 data safely through this MCP server without crossing operation boundaries.
+description: Operate Mythic v4 through the Mythic MCP Server - callbacks, tasks, payloads, files, credentials, artifacts, hosts, processes, tags, C2 profiles, documentation, and related workflows. Use when an agent must inspect or act on Mythic C2 data safely through this MCP server with operation access governed by the Mythic C2 server.
 ---
 
-# Mythic MCP (Operation-Scoped Agent Skill)
+# Mythic MCP (Platform-Managed Operation Access)
 
-This skill guides external agents (for example ARTEX) using the Mythic MCP Server. The server exposes **118 tools in 17 categories** for Mythic v4 and **operates in the authenticated session's current Mythic operation**. Operation access and isolation are enforced by Mythic platform permissions, scopes, and API token operation binding; the server scopes queries and result filtering to the current operation and validates optional `operation_id` arguments against it.
+This skill guides external agents (for example ARTEX) using the Mythic MCP Server. The server exposes **118 tools in 17 categories** for Mythic v4. Operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding. The MCP server forwards requests and optional `operation_id` arguments to Mythic and does not pin, filter, or reject operations locally. API tokens are bound by Mythic to one operation; password/JWT users may access multiple operations assigned to their Mythic account.
 
-Use this skill when the task involves Mythic callbacks, tasking, payloads, files, credentials, artifacts, hosts, processes, tags, C2 profiles, MITRE ATT&CK mapping, documentation, or operation-scoped administration through the MCP tools.
+Use this skill when the task involves Mythic callbacks, tasking, payloads, files, credentials, artifacts, hosts, processes, tags, C2 profiles, MITRE ATT&CK mapping, documentation, or operation administration through the MCP tools.
 
 ## Quick-start rules
 
-1. Work only in the operator-approved Mythic operation; the server uses the authenticated session's current operation.
+1. Work only in the operator-approved Mythic operation(s); Mythic enforces which operations your session can access.
 2. Start with `mythic_is_authenticated` and `mythic_get_current_user` (see [Session preflight](#session-preflight)).
 3. In API token mode, do **not** call `mythic_login`. Token auth is already active.
 4. Use **display IDs** (`display_id`) for callbacks and tasks, and use IDs returned by the current tool result for everything else. Never guess IDs.
@@ -22,12 +22,12 @@ Use this skill when the task involves Mythic callbacks, tasking, payloads, files
 
 ## Hard safety boundaries
 
-- **Current operation only.** Operate only within the authenticated session's current Mythic operation. Operation isolation is enforced by Mythic platform permissions, scopes, and API token binding. Never attempt to switch operations, probe other operation IDs, call removed cross-operation endpoints, or access cross-operation data.
+- **Operator-approved operations only.** Operate only within the operations the operator approved. Mythic enforces operation access through platform permissions, scopes, and API token binding. Never attempt to switch operations, probe other operation IDs, call removed cross-operation endpoints, or access data outside your approved scope.
 - **No secret exposure.** Never print, echo, log, or paste API tokens, passwords, credential values, signed download URLs, or other secrets unless the operator explicitly requires a specific non-secret field.
 - **No auth shortcuts.** Token mode requires no `mythic_login` and rejects `mythic_login`, `mythic_logout`, and `mythic_refresh_token`. Do not try to work around this.
 - **Use returned IDs.** Callback and task tool arguments use display IDs, not internal database IDs. Prefer IDs returned by the latest tool result.
 - **Decode task output.** `mythic_get_task_output` returns MIME-linewrapped Base64 in `response_text` (with `response_raw` null). Decode it before reading.
-- **Unavailable by design.** There are no tools for operation/operator management, cross-operation list endpoints, global C2 listener start/stop, or C2 profile container output. Do not attempt to emulate or bypass these through other tools.
+- **Unavailable by design.** There are no tools for operation/operator management, global C2 listener start/stop, or C2 profile container output. Do not attempt to emulate or bypass these through other tools.
 
 ## Session preflight
 
@@ -37,7 +37,7 @@ Run this before any operational work:
    - Expect text `authenticated` and structured content `{"authenticated": true}`.
    - `not authenticated` means credentials/token are invalid, expired, revoked, or cannot be verified via whoami. Report to the operator; do not loop retries.
 2. Call `mythic_get_current_user` with `{}`.
-   - Confirm the returned `current_operation` is the operator-approved operation. This tool reports the current Mythic whoami operation.
+   - Confirm the returned user and operation details are appropriate for the operator-approved work. This tool reports the authenticated user's Mythic whoami details.
 3. If unauthenticated:
    - **Token mode (`MYTHIC_API_TOKEN` configured):** do not call `mythic_login`. Ask the operator to rotate the token and restart the MCP server.
    - **Username/password mode:** call `mythic_login {"username": "...", "password": "..."}` once with operator-provided credentials, then re-run step 1. Never print the password.
@@ -81,7 +81,7 @@ Full playbooks: [references/workflows.md](references/workflows.md).
 ## Reference loading guide
 
 - [references/README.md](references/README.md) — index of all references and tool pages.
-- [references/authentication-security.md](references/authentication-security.md) — configuration, auth modes, scopes, operation scoping and isolation, agent guardrails.
+- [references/authentication-security.md](references/authentication-security.md) — configuration, auth modes, scopes, Mythic-managed operation permissions, agent guardrails.
 - [references/conventions.md](references/conventions.md) — result shapes, IDs, task semantics, command params, manual script.
 - [references/workflows.md](references/workflows.md) — numbered operational playbooks.
 - [references/troubleshooting.md](references/troubleshooting.md) — symptom → cause → action.
@@ -114,7 +114,7 @@ Before any of these, state the exact target (operation, callback/task display ID
 
 Before calling any tool marked **[CONFIRM]** in [references/workflows.md](references/workflows.md):
 
-1. Confirm the current Mythic operation via `mythic_get_current_user` and confirm the action stays inside it.
+1. Confirm the target Mythic operation via `mythic_get_current_user` and confirm the action stays within the operator-approved scope.
 2. Resolve targets from a fresh list/detail result; state display IDs, UUIDs, or names exactly.
 3. State the tool, arguments, expected effect, and blast radius; obtain explicit operator approval.
 4. After execution, check `isError`, returned IDs/counts, and any partial-failure entries; report accurately.
@@ -123,7 +123,7 @@ Before calling any tool marked **[CONFIRM]** in [references/workflows.md](refere
 ### When to stop and ask the operator
 
 - Authentication, required-scope, operation, or permission-denied errors occur.
-- A target is outside the current Mythic operation, an ID cannot be resolved, or data looks cross-operation.
+- A target is outside the operator-approved Mythic operation scope, an ID cannot be resolved, or data looks outside the approved scope.
 - The desired action is destructive or high-impact and has not been explicitly approved.
 - Task status/output is ambiguous, the task is blocked by OPSEC, or output is too large to summarize safely.
 

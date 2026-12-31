@@ -15,19 +15,19 @@ func (s *Server) registerFilesTools() {
 	// mythic_get_files - List all files
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_files",
-		Description: "Get a list of all files in the current Mythic operation (uploaded and downloaded)",
+		Description: "Get a list of all files accessible to the authenticated Mythic session (uploaded and downloaded)",
 	}, s.handleGetFiles)
 
 	// mythic_get_file - Get specific file info
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_file",
-		Description: "Get metadata and information about a specific file in the current Mythic operation by its UUID",
+		Description: "Get metadata and information about a specific file accessible to the authenticated Mythic session by its UUID",
 	}, s.handleGetFile)
 
 	// mythic_get_downloaded_files - List downloaded files
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_downloaded_files",
-		Description: "Get a list of files downloaded from agents in the current Mythic operation",
+		Description: "Get a list of files downloaded from agents, as permitted by the authenticated Mythic session",
 	}, s.handleGetDownloadedFiles)
 
 	// mythic_upload_file - Upload a file

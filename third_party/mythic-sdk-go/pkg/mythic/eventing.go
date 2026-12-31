@@ -456,8 +456,8 @@ func (c *Client) EventingExportWorkflow(ctx context.Context, workflowID int) (*t
 //
 // Mythic v4's eventingImportContainerWorkflow takes the file contents,
 // filename, container_name, and delete_old_version. The SDK downloads the file
-// from the container, then imports its contents. The action operates on the
-// current operation; operationID is validated for compatibility but not sent.
+// from the container, then imports its contents. OperationID is resolved for
+// compatibility but is not sent to the v4 action.
 func (c *Client) EventingImportContainerWorkflow(ctx context.Context, containerName, workflowFile string, operationID int) (*types.WorkflowImportResponse, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err

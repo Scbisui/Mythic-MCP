@@ -37,7 +37,7 @@ Authentication is optional at startup and can be supplied either as:
 - `MYTHIC_USERNAME` + `MYTHIC_PASSWORD` in the environment, **or**
 - username/password later via the `mythic_login` MCP tool (leave credentials unset in `.env`; call `mythic_login` with operator-provided credentials during the session).
 
-Operation access and isolation are enforced by Mythic platform permissions, scopes, and API token operation binding. The server operates in the authenticated session's current Mythic operation and scopes queries/result filtering to it.
+Operation access is managed by the Mythic C2 server through platform permissions, scopes, and API token operation binding. `mtk_…` API tokens are bound to one operation by Mythic; password/JWT users may access multiple operations assigned to their Mythic account. The MCP server forwards requests and optional `operation_id` values to Mythic and does not pin, filter, or reject operations locally.
 
 Other useful settings:
 

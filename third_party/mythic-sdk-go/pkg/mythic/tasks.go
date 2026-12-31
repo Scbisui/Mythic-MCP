@@ -109,21 +109,6 @@ func (c *Client) IssueTask(ctx context.Context, req *TaskRequest) (*Task, error)
 		return nil, WrapError("IssueTask", ErrInvalidInput, "command is required")
 	}
 
-	// Verify every target callback belongs to the pinned/current operation
-	// before issuing the task. CallbackID/CallbackIDs are display IDs.
-	operationID, err := c.resolveOperationFor(ctx, "IssueTask", 0)
-	if err != nil {
-		return nil, err
-	}
-	var targetCallbacks []int
-	if req.CallbackID != nil {
-		targetCallbacks = append(targetCallbacks, *req.CallbackID)
-	}
-	targetCallbacks = append(targetCallbacks, req.CallbackIDs...)
-	if err := c.verifyCallbackDisplayIDs(ctx, "IssueTask", targetCallbacks, operationID); err != nil {
-		return nil, err
-	}
-
 	// Build request payload - only include non-nil/non-empty values
 	// This allows the webhook to properly distinguish "not provided" from "empty"
 	payload := map[string]interface{}{
@@ -181,7 +166,7 @@ func (c *Client) IssueTask(ctx context.Context, req *TaskRequest) (*Task, error)
 		DisplayID int    `json:"display_id"`
 	}
 
-	err = c.executeRESTWebhook(ctx, "create_task_webhook", payload, &response)
+	err := c.executeRESTWebhook(ctx, "create_task_webhook", payload, &response)
 	if err != nil {
 		return nil, WrapError("IssueTask", err, "failed to create task")
 	}
@@ -259,14 +244,9 @@ func (c *Client) IssueScriptOnlyTask(ctx context.Context, req *ScriptOnlyTaskReq
 	return c.IssueTask(ctx, taskReq)
 }
 
-// GetTask retrieves a task by its display ID within the current operation.
+// GetTask retrieves a task by its display ID.
 func (c *Client) GetTask(ctx context.Context, displayID int) (*Task, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
-		return nil, err
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetTask", 0)
-	if err != nil {
 		return nil, err
 	}
 
@@ -306,15 +286,14 @@ func (c *Client) GetTask(ctx context.Context, displayID int) (*Task, error) {
 			OpsecPostBlocked          *bool  `graphql:"opsec_post_blocked"`
 			OpsecPostBypassed         bool   `graphql:"opsec_post_bypassed"`
 			OpsecPostMessage          string `graphql:"opsec_post_message"`
-		} `graphql:"task(where: {display_id: {_eq: $display_id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"task(where: {display_id: {_eq: $display_id}}, limit: 1)"`
 	}
 
 	variables := map[string]interface{}{
-		"display_id":   displayID,
-		"operation_id": operationID,
+		"display_id": displayID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetTask", err, "failed to query task")
 	}
@@ -324,9 +303,6 @@ func (c *Client) GetTask(ctx context.Context, displayID int) (*Task, error) {
 	}
 
 	t := query.Task[0]
-	if err := rejectCrossOperationRow("GetTask", t.OperationID, operationID, "task"); err != nil {
-		return nil, err
-	}
 
 	// Parse timestamp string (Mythic returns timestamps without timezone)
 	timestamp, err := parseTimestamp(t.Timestamp)
@@ -385,15 +361,10 @@ func (c *Client) GetTasksForCallback(ctx context.Context, callbackDisplayID int,
 		limit = 100 // Default limit
 	}
 
-	// First get the callback's actual ID (operation-scoped lookup)
+	// First get the callback's actual ID
 	callback, err := c.GetCallbackByID(ctx, callbackDisplayID)
 	if err != nil {
 		return nil, WrapError("GetTasksForCallback", err, "failed to get callback")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetTasksForCallback", 0)
-	if err != nil {
-		return nil, err
 	}
 
 	var query struct {
@@ -412,13 +383,12 @@ func (c *Client) GetTasksForCallback(ctx context.Context, callbackDisplayID int,
 			OperationID       int    `graphql:"operation_id"`
 			ResponseCount     int    `graphql:"response_count"`
 			IsInteractiveTask bool   `graphql:"is_interactive_task"`
-		} `graphql:"task(where: {callback_id: {_eq: $callback_id}, operation_id: {_eq: $operation_id}}, order_by: {id: desc}, limit: $limit)"`
+		} `graphql:"task(where: {callback_id: {_eq: $callback_id}}, order_by: {id: desc}, limit: $limit)"`
 	}
 
 	variables := map[string]interface{}{
-		"callback_id":  callback.ID,
-		"operation_id": operationID,
-		"limit":        limit,
+		"callback_id": callback.ID,
+		"limit":       limit,
 	}
 
 	err = c.executeQuery(ctx, &query, variables)
@@ -428,9 +398,6 @@ func (c *Client) GetTasksForCallback(ctx context.Context, callbackDisplayID int,
 
 	tasks := make([]*Task, 0, len(query.Task))
 	for _, t := range query.Task {
-		if !sameOperationRow(t.OperationID, operationID) {
-			continue
-		}
 		// Parse timestamp - Mythic v3.4.20 returns timestamps without timezone
 		timestamp, err := parseTimestamp(t.Timestamp)
 		if err != nil {
@@ -470,11 +437,6 @@ func (c *Client) GetTasksByDisplayIDs(ctx context.Context, displayIDs []int) ([]
 		return nil, WrapError("GetTasksByDisplayIDs", ErrInvalidInput, "at least one display_id is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetTasksByDisplayIDs", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Task []struct {
 			ID             int    `graphql:"id"`
@@ -502,24 +464,20 @@ func (c *Client) GetTasksByDisplayIDs(ctx context.Context, displayIDs []int) ([]
 			OpsecPreBypassed  bool   `graphql:"opsec_pre_bypassed"`
 			OpsecPostBlocked  *bool  `graphql:"opsec_post_blocked"`
 			OpsecPostBypassed bool   `graphql:"opsec_post_bypassed"`
-		} `graphql:"task(where: {display_id: {_in: $display_ids}, operation_id: {_eq: $operation_id}}, order_by: {display_id: asc})"`
+		} `graphql:"task(where: {display_id: {_in: $display_ids}}, order_by: {display_id: asc})"`
 	}
 
 	variables := map[string]interface{}{
-		"display_ids":  displayIDs,
-		"operation_id": operationID,
+		"display_ids": displayIDs,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetTasksByDisplayIDs", err, "failed to query tasks")
 	}
 
 	tasks := make([]*Task, 0, len(query.Task))
 	for _, t := range query.Task {
-		if !sameOperationRow(t.OperationID, operationID) {
-			continue
-		}
 		timestamp, err := parseTimestamp(t.Timestamp)
 		if err != nil {
 			timestamp = time.Time{}
@@ -564,15 +522,10 @@ func (c *Client) GetTaskOutput(ctx context.Context, taskDisplayID int) ([]*TaskR
 		return nil, err
 	}
 
-	// First get the task's actual ID (operation-scoped lookup)
+	// First get the task's actual ID
 	task, err := c.GetTask(ctx, taskDisplayID)
 	if err != nil {
 		return nil, WrapError("GetTaskOutput", err, "failed to get task")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetTaskOutput", 0)
-	if err != nil {
-		return nil, err
 	}
 
 	var query struct {
@@ -584,12 +537,11 @@ func (c *Client) GetTaskOutput(ctx context.Context, taskDisplayID int) ([]*TaskR
 			Timestamp      string `graphql:"timestamp"`
 			OperationID    int    `graphql:"operation_id"`
 			SequenceNumber *int   `graphql:"sequence_number"`
-		} `graphql:"response(where: {task_id: {_eq: $task_id}, operation_id: {_eq: $operation_id}}, order_by: {id: asc})"`
+		} `graphql:"response(where: {task_id: {_eq: $task_id}}, order_by: {id: asc})"`
 	}
 
 	variables := map[string]interface{}{
-		"task_id":      task.ID,
-		"operation_id": operationID,
+		"task_id": task.ID,
 	}
 
 	err = c.executeQuery(ctx, &query, variables)
@@ -599,9 +551,6 @@ func (c *Client) GetTaskOutput(ctx context.Context, taskDisplayID int) ([]*TaskR
 
 	responses := make([]*TaskResponse, 0, len(query.Response))
 	for _, r := range query.Response {
-		if !sameOperationRow(r.OperationID, operationID) {
-			continue
-		}
 		// Parse timestamp - Mythic v3.4.20 returns timestamps without timezone
 		timestamp, err := parseTimestamp(r.Timestamp)
 		if err != nil {
@@ -697,15 +646,10 @@ func (c *Client) UpdateTask(ctx context.Context, displayID int, updates map[stri
 		return err
 	}
 
-	// Get the task ID first (operation-scoped lookup)
+	// Get the task ID first
 	task, err := c.GetTask(ctx, displayID)
 	if err != nil {
 		return WrapError("UpdateTask", err, "failed to get task")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "UpdateTask", 0)
-	if err != nil {
-		return err
 	}
 
 	// NOTE: GraphQL doesn't support passing object variables to _set parameter
@@ -721,13 +665,12 @@ func (c *Client) UpdateTask(ctx context.Context, displayID int, updates map[stri
 	var mutation struct {
 		UpdateTask struct {
 			Affected int `graphql:"affected_rows"`
-		} `graphql:"update_task(where: {id: {_eq: $id}, operation_id: {_eq: $operation_id}}, _set: {comment: $comment})"`
+		} `graphql:"update_task(where: {id: {_eq: $id}}, _set: {comment: $comment})"`
 	}
 
 	variables := map[string]interface{}{
-		"id":           task.ID,
-		"operation_id": operationID,
-		"comment":      comment,
+		"id":      task.ID,
+		"comment": comment,
 	}
 
 	err = c.executeMutation(ctx, &mutation, variables)
@@ -811,14 +754,6 @@ func (c *Client) RequestOpsecBypass(ctx context.Context, taskDisplayID int) erro
 		return WrapError("RequestOpsecBypass", ErrInvalidInput, "task_display_id must be positive")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "RequestOpsecBypass", 0)
-	if err != nil {
-		return err
-	}
-	if err := c.verifyTaskDisplayOperation(ctx, "RequestOpsecBypass", taskDisplayID, operationID); err != nil {
-		return err
-	}
-
 	var mutation struct {
 		RequestOpsecBypass struct {
 			Status string `graphql:"status"`
@@ -830,7 +765,7 @@ func (c *Client) RequestOpsecBypass(ctx context.Context, taskDisplayID int) erro
 		"task_display_id": taskDisplayID,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("RequestOpsecBypass", err, "failed to request OPSEC bypass")
 	}
@@ -856,14 +791,6 @@ func (c *Client) AddMITREAttackToTask(ctx context.Context, taskDisplayID int, at
 		return WrapError("AddMITREAttackToTask", ErrInvalidInput, "attack ID (t_num) is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "AddMITREAttackToTask", 0)
-	if err != nil {
-		return err
-	}
-	if err := c.verifyTaskDisplayOperation(ctx, "AddMITREAttackToTask", taskDisplayID, operationID); err != nil {
-		return err
-	}
-
 	var mutation struct {
 		AddAttackToTask struct {
 			Status string `graphql:"status"`
@@ -876,7 +803,7 @@ func (c *Client) AddMITREAttackToTask(ctx context.Context, taskDisplayID int, at
 		"t_num":           attackID,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return WrapError("AddMITREAttackToTask", err, "failed to add MITRE ATT&CK tag")
 	}
@@ -902,11 +829,6 @@ func (c *Client) GetTasksByStatus(ctx context.Context, callbackDisplayID int, st
 		limit = 100
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetTasksByStatus", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Task []struct {
 			ID             int    `graphql:"id"`
@@ -922,26 +844,22 @@ func (c *Client) GetTasksByStatus(ctx context.Context, callbackDisplayID int, st
 			Callback       struct {
 				DisplayID int `graphql:"display_id"`
 			} `graphql:"callback"`
-		} `graphql:"task(where: {callback: {display_id: {_eq: $callback_display_id}}, status: {_eq: $status}, operation_id: {_eq: $operation_id}}, order_by: {id: desc}, limit: $limit)"`
+		} `graphql:"task(where: {callback: {display_id: {_eq: $callback_display_id}}, status: {_eq: $status}}, order_by: {id: desc}, limit: $limit)"`
 	}
 
 	variables := map[string]interface{}{
 		"callback_display_id": callbackDisplayID,
 		"status":              string(status),
-		"operation_id":        operationID,
 		"limit":               limit,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetTasksByStatus", err, "failed to query tasks by status")
 	}
 
 	tasks := make([]*Task, 0, len(query.Task))
 	for _, t := range query.Task {
-		if !sameOperationRow(t.OperationID, operationID) {
-			continue
-		}
 		// Parse timestamp
 		var timestamp time.Time
 		if t.Timestamp != "" {
@@ -994,11 +912,6 @@ func (c *Client) GetTaskArtifacts(ctx context.Context, taskDisplayID int) ([]*Ta
 		return nil, WrapError("GetTaskArtifacts", ErrInvalidInput, "task_display_id must be positive")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetTaskArtifacts", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		TaskArtifact []struct {
 			ID           int    `graphql:"id"`
@@ -1008,24 +921,20 @@ func (c *Client) GetTaskArtifacts(ctx context.Context, taskDisplayID int) ([]*Ta
 			Host         string `graphql:"host"`
 			OperationID  int    `graphql:"operation_id"`
 			Timestamp    string `graphql:"timestamp"`
-		} `graphql:"taskartifact(where: {task: {display_id: {_eq: $task_display_id}}, operation_id: {_eq: $operation_id}}, order_by: {id: desc})"`
+		} `graphql:"taskartifact(where: {task: {display_id: {_eq: $task_display_id}}}, order_by: {id: desc})"`
 	}
 
 	variables := map[string]interface{}{
 		"task_display_id": taskDisplayID,
-		"operation_id":    operationID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetTaskArtifacts", err, "failed to query task artifacts")
 	}
 
 	artifacts := make([]*TaskArtifact, 0, len(query.TaskArtifact))
 	for _, a := range query.TaskArtifact {
-		if !sameOperationRow(a.OperationID, operationID) {
-			continue
-		}
 		// Parse timestamp
 		var timestamp time.Time
 		if a.Timestamp != "" {

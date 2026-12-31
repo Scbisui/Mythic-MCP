@@ -9,9 +9,9 @@ hide:
 # :zap: Mythic MCP Server
 
 <p class="tagline">
-AI-powered red team operations — give your AI assistant scoped control of the
-current operation in the
-<a href="https://github.com/its-a-feature/Mythic">Mythic C2 Framework</a>.
+AI-powered red team operations — give your AI assistant structured control of the
+<a href="https://github.com/its-a-feature/Mythic">Mythic C2 Framework</a>,
+with operation access governed by the Mythic C2 server.
 </p>
 
 [:octicons-mark-github-16: View on GitHub](https://github.com/nbaertsch/Mythic-MCP){ .md-button .md-button--primary }
@@ -44,8 +44,7 @@ current operation in the
 
 Mythic MCP Server is a **Model Context Protocol** server that exposes
 [Mythic C2 Framework](https://github.com/its-a-feature/Mythic) capabilities as
-structured MCP tools scoped to the authenticated session's current Mythic
-operation, so AI assistants like **Claude**, **ChatGPT**, or any
+structured MCP tools, so AI assistants like **Claude**, **ChatGPT**, or any
 MCP-compatible client can:
 
 - :key: **Authenticate** with Mythic instances
@@ -130,11 +129,11 @@ MYTHIC_API_TOKEN=mtk_your-token \
 ```
 
 In token mode (`MYTHIC_API_TOKEN`), no `mythic_login` is needed; Mythic binds
-`mtk_…` API tokens to one operation. The server operates in the authenticated
-session's current Mythic operation and scopes queries/result filtering to it.
-Username/password and JWT modes are also supported; operation access and
-isolation are enforced by Mythic platform permissions, scopes, and token
-binding.
+`mtk_…` API tokens to one operation. Username/password and JWT modes are also
+supported; Mythic platform permissions and scopes govern operation access,
+including multiple assigned operations for password/JWT users. The MCP server
+forwards requests and optional `operation_id` values to Mythic and performs no
+local operation pinning or result filtering.
 
 See the [Getting Started](getting-started/index.md) guide for full instructions.
 

@@ -13,11 +13,6 @@ func (c *Client) GetKeylogs(ctx context.Context) ([]*types.Keylog, error) {
 		return nil, err
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetKeylogs", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Keylog []struct {
 			ID          int       `graphql:"id"`
@@ -30,24 +25,17 @@ func (c *Client) GetKeylogs(ctx context.Context) ([]*types.Keylog, error) {
 			Task        struct {
 				CallbackID int `graphql:"callback_id"`
 			} `graphql:"task"`
-		} `graphql:"keylog(where: {operation_id: {_eq: $operation_id}}, order_by: {timestamp: desc})"`
+		} `graphql:"keylog(order_by: {timestamp: desc})"`
 	}
 
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
-
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, nil)
 	if err != nil {
 		return nil, WrapError("GetKeylogs", err, "failed to query keylogs")
 	}
 
-	keylogs := make([]*types.Keylog, 0, len(query.Keylog))
-	for _, kl := range query.Keylog {
-		if !sameOperationRow(kl.OperationID, operationID) {
-			continue
-		}
-		keylogs = append(keylogs, &types.Keylog{
+	keylogs := make([]*types.Keylog, len(query.Keylog))
+	for i, kl := range query.Keylog {
+		keylogs[i] = &types.Keylog{
 			ID:          kl.ID,
 			TaskID:      kl.TaskID,
 			Keystrokes:  kl.Keystrokes,
@@ -56,14 +44,13 @@ func (c *Client) GetKeylogs(ctx context.Context) ([]*types.Keylog, error) {
 			OperationID: kl.OperationID,
 			User:        kl.User,
 			CallbackID:  kl.Task.CallbackID,
-		})
+		}
 	}
 
 	return keylogs, nil
 }
 
 // GetKeylogsByOperation retrieves keylog entries for a specific operation.
-// A nonzero operationID must match the client's pinned/current operation.
 func (c *Client) GetKeylogsByOperation(ctx context.Context, operationID int) ([]*types.Keylog, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -98,12 +85,9 @@ func (c *Client) GetKeylogsByOperation(ctx context.Context, operationID int) ([]
 		return nil, WrapError("GetKeylogsByOperation", err, "failed to query keylogs")
 	}
 
-	keylogs := make([]*types.Keylog, 0, len(query.Keylog))
-	for _, kl := range query.Keylog {
-		if !sameOperationRow(kl.OperationID, operationID) {
-			continue
-		}
-		keylogs = append(keylogs, &types.Keylog{
+	keylogs := make([]*types.Keylog, len(query.Keylog))
+	for i, kl := range query.Keylog {
+		keylogs[i] = &types.Keylog{
 			ID:          kl.ID,
 			TaskID:      kl.TaskID,
 			Keystrokes:  kl.Keystrokes,
@@ -112,7 +96,7 @@ func (c *Client) GetKeylogsByOperation(ctx context.Context, operationID int) ([]
 			OperationID: kl.OperationID,
 			User:        kl.User,
 			CallbackID:  kl.Task.CallbackID,
-		})
+		}
 	}
 
 	return keylogs, nil
@@ -128,14 +112,6 @@ func (c *Client) GetKeylogsByCallback(ctx context.Context, callbackID int) ([]*t
 		return nil, WrapError("GetKeylogsByCallback", ErrInvalidInput, "callback ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetKeylogsByCallback", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyCallbackOperation(ctx, "GetKeylogsByCallback", callbackID, operationID); err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		Keylog []struct {
 			ID          int       `graphql:"id"`
@@ -148,25 +124,21 @@ func (c *Client) GetKeylogsByCallback(ctx context.Context, callbackID int) ([]*t
 			Task        struct {
 				CallbackID int `graphql:"callback_id"`
 			} `graphql:"task"`
-		} `graphql:"keylog(where: {operation_id: {_eq: $operation_id}, task: {callback_id: {_eq: $callback_id}}}, order_by: {timestamp: desc})"`
+		} `graphql:"keylog(where: {task: {callback_id: {_eq: $callback_id}}}, order_by: {timestamp: desc})"`
 	}
 
 	variables := map[string]interface{}{
-		"callback_id":  callbackID,
-		"operation_id": operationID,
+		"callback_id": callbackID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetKeylogsByCallback", err, "failed to query keylogs")
 	}
 
-	keylogs := make([]*types.Keylog, 0, len(query.Keylog))
-	for _, kl := range query.Keylog {
-		if !sameOperationRow(kl.OperationID, operationID) {
-			continue
-		}
-		keylogs = append(keylogs, &types.Keylog{
+	keylogs := make([]*types.Keylog, len(query.Keylog))
+	for i, kl := range query.Keylog {
+		keylogs[i] = &types.Keylog{
 			ID:          kl.ID,
 			TaskID:      kl.TaskID,
 			Keystrokes:  kl.Keystrokes,
@@ -175,7 +147,7 @@ func (c *Client) GetKeylogsByCallback(ctx context.Context, callbackID int) ([]*t
 			OperationID: kl.OperationID,
 			User:        kl.User,
 			CallbackID:  kl.Task.CallbackID,
-		})
+		}
 	}
 
 	return keylogs, nil

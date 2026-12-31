@@ -34,11 +34,11 @@ docker run -d \
 
 !!! tip "Recommended production auth"
     Use a Mythic 4 API token (`mtk_…`). Mythic binds API tokens to one
-    operation, and operation access/isolation is enforced by Mythic platform
-    permissions and scopes. Startup logs report either API token auth
+    operation, and Mythic platform permissions and scopes are the sole
+    authority for operation access. Startup logs report either API token auth
     configured (no `mythic_login` needed) or unauthenticated credentials mode
-    (`mythic_login` required). The server operates in the authenticated
-    session's current Mythic operation.
+    (`mythic_login` required). The MCP server forwards requests to Mythic and
+    does not enforce operation permissions locally.
 
 ## Verify
 

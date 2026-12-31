@@ -11,7 +11,7 @@ Active agent sessions — list, update, P2P edges, tokens.
 
 ## `mythic_get_all_callbacks`
 
-Get a list of all callbacks (active agent connections) in the current Mythic operation
+Get a list of all callbacks (active agent connections) accessible to the authenticated Mythic session
 
 _No parameters._
 
@@ -20,7 +20,7 @@ _No parameters._
 
 ## `mythic_get_active_callbacks`
 
-Get a list of all active callbacks in the current Mythic operation
+Get a list of all active callbacks accessible to the authenticated Mythic session
 
 _No parameters._
 
@@ -29,7 +29,7 @@ _No parameters._
 
 ## `mythic_get_callback`
 
-Get details of a specific callback in the current Mythic operation by its display_id (the number shown in the Mythic UI)
+Get details of a specific callback accessible to the authenticated Mythic session by its display_id (the number shown in the Mythic UI)
 
 ### Parameters
 

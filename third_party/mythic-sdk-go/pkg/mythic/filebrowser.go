@@ -13,11 +13,6 @@ func (c *Client) GetFileBrowserObjects(ctx context.Context) ([]*types.FileBrowse
 		return nil, err
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetFileBrowserObjects", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		FileBrowserObjects []struct {
 			ID            int    `graphql:"id"`
@@ -39,23 +34,18 @@ func (c *Client) GetFileBrowserObjects(ctx context.Context) ([]*types.FileBrowse
 			FullPathText  string `graphql:"full_path_text"`
 			CallbackID    int    `graphql:"callback_id"`
 			OperatorID    int    `graphql:"operator_id"`
-		} `graphql:"filebrowserobj(where: {operation_id: {_eq: $operation_id}, deleted: {_eq: false}}, order_by: {full_path_text: asc})"`
+		} `graphql:"filebrowserobj(where: {deleted: {_eq: false}}, order_by: {full_path_text: asc})"`
 	}
 
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
+	variables := map[string]interface{}{}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetFileBrowserObjects", err, "failed to query file browser objects")
 	}
 
 	objects := make([]*types.FileBrowserObject, 0, len(query.FileBrowserObjects))
 	for _, obj := range query.FileBrowserObjects {
-		if !sameOperationRow(obj.OperationID, operationID) {
-			continue
-		}
 		accessTime, _ := parseTime(obj.AccessTime) //nolint:errcheck // Timestamp parse errors not critical
 		modifyTime, _ := parseTime(obj.ModifyTime) //nolint:errcheck // Timestamp parse errors not critical
 		timestamp, _ := parseTime(obj.Timestamp)   //nolint:errcheck // Timestamp parse errors not critical
@@ -96,11 +86,6 @@ func (c *Client) GetFileBrowserObjectsByHost(ctx context.Context, host string) (
 		return nil, WrapError("GetFileBrowserObjectsByHost", ErrInvalidInput, "host is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetFileBrowserObjectsByHost", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		FileBrowserObjects []struct {
 			ID            int    `graphql:"id"`
@@ -122,24 +107,20 @@ func (c *Client) GetFileBrowserObjectsByHost(ctx context.Context, host string) (
 			FullPathText  string `graphql:"full_path_text"`
 			CallbackID    int    `graphql:"callback_id"`
 			OperatorID    int    `graphql:"operator_id"`
-		} `graphql:"filebrowserobj(where: {operation_id: {_eq: $operation_id}, host: {_eq: $host}, deleted: {_eq: false}}, order_by: {full_path_text: asc})"`
+		} `graphql:"filebrowserobj(where: {host: {_eq: $host}, deleted: {_eq: false}}, order_by: {full_path_text: asc})"`
 	}
 
 	variables := map[string]interface{}{
-		"operation_id": operationID,
-		"host":         host,
+		"host": host,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetFileBrowserObjectsByHost", err, "failed to query file browser objects by host")
 	}
 
 	objects := make([]*types.FileBrowserObject, 0, len(query.FileBrowserObjects))
 	for _, obj := range query.FileBrowserObjects {
-		if !sameOperationRow(obj.OperationID, operationID) {
-			continue
-		}
 		accessTime, _ := parseTime(obj.AccessTime) //nolint:errcheck // Timestamp parse errors not critical
 		modifyTime, _ := parseTime(obj.ModifyTime) //nolint:errcheck // Timestamp parse errors not critical
 		timestamp, _ := parseTime(obj.Timestamp)   //nolint:errcheck // Timestamp parse errors not critical
@@ -180,11 +161,6 @@ func (c *Client) GetFileBrowserObjectsByCallback(ctx context.Context, callbackID
 		return nil, WrapError("GetFileBrowserObjectsByCallback", ErrInvalidInput, "callback ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetFileBrowserObjectsByCallback", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		FileBrowserObjects []struct {
 			ID            int    `graphql:"id"`
@@ -206,24 +182,20 @@ func (c *Client) GetFileBrowserObjectsByCallback(ctx context.Context, callbackID
 			FullPathText  string `graphql:"full_path_text"`
 			CallbackID    int    `graphql:"callback_id"`
 			OperatorID    int    `graphql:"operator_id"`
-		} `graphql:"filebrowserobj(where: {operation_id: {_eq: $operation_id}, callback_id: {_eq: $callback_id}, deleted: {_eq: false}}, order_by: {full_path_text: asc})"`
+		} `graphql:"filebrowserobj(where: {callback_id: {_eq: $callback_id}, deleted: {_eq: false}}, order_by: {full_path_text: asc})"`
 	}
 
 	variables := map[string]interface{}{
-		"operation_id": operationID,
-		"callback_id":  callbackID,
+		"callback_id": callbackID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetFileBrowserObjectsByCallback", err, "failed to query file browser objects by callback")
 	}
 
 	objects := make([]*types.FileBrowserObject, 0, len(query.FileBrowserObjects))
 	for _, obj := range query.FileBrowserObjects {
-		if !sameOperationRow(obj.OperationID, operationID) {
-			continue
-		}
 		accessTime, _ := parseTime(obj.AccessTime) //nolint:errcheck // Timestamp parse errors not critical
 		modifyTime, _ := parseTime(obj.ModifyTime) //nolint:errcheck // Timestamp parse errors not critical
 		timestamp, _ := parseTime(obj.Timestamp)   //nolint:errcheck // Timestamp parse errors not critical

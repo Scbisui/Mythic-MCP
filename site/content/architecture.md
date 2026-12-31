@@ -69,19 +69,19 @@ sequenceDiagram
 
     alt Mythic 4 API Token (mtk_…, recommended)
         AI->>MCP: Any tool call (no mythic_login needed)
-        MCP->>Mythic: whoami (resolve current operation)
+        MCP->>Mythic: whoami (session check)
         MCP->>Mythic: Authorization: Bearer mtk_…
         Mythic-->>MCP: Response (token bound to one operation by Mythic)
     else JWT in MYTHIC_API_TOKEN (compatibility)
         AI->>MCP: Any tool call (no mythic_login needed)
-        MCP->>Mythic: whoami (resolve current operation)
-        Note over MCP: JWT is not server-bound; Mythic platform permissions/scopes + MCP operation scoping enforce isolation
+        MCP->>Mythic: whoami (session check)
+        Note over MCP: JWT is not server-bound; Mythic platform permissions and scopes govern operation access
         MCP->>Mythic: Authorization: Bearer <JWT>
     else Username / Password
         AI->>MCP: mythic_login(user, pass)
         MCP->>Mythic: POST /auth
         Mythic-->>MCP: JWT access + refresh
-        MCP->>Mythic: whoami (resolve current operation)
+        MCP->>Mythic: whoami (session check)
         MCP-->>AI: "Authenticated as user"
         AI->>MCP: Any tool call
         MCP->>Mythic: Authorization: Bearer <JWT>
@@ -94,11 +94,11 @@ All Mythic 4 API tokens (`mtk_…`) and JWT access tokens are sent with the
 `Authorization: Bearer` header. The legacy `apitoken` header and `/api/v1.4`
 route prefix are not used.
 
-| Mode | Config | Login tool | Operation binding / isolation | Recommended use |
-|------|--------|------------|-------------------------------|-----------------|
+| Mode | Config | Login tool | Operation access | Recommended use |
+|------|--------|------------|------------------|-----------------|
 | **API token (recommended)** | `MYTHIC_API_TOKEN=mtk_…` | Not needed; `mythic_login` is disabled | Mythic 4 binds the API token to one operation | Production / external agents |
-| **JWT token** | `MYTHIC_API_TOKEN=<JWT>` | Not needed; `mythic_login` is disabled | **Not** server-bound; isolation enforced by Mythic platform permissions/scopes and MCP operation scoping | Compatibility only |
-| **Username / password** | `MYTHIC_USERNAME`/`MYTHIC_PASSWORD` or `mythic_login` | Required (or first tool call when env creds are set) | Not server-bound; isolation enforced by Mythic platform permissions/scopes and MCP operation scoping | Local development and password-mode E2E tests |
+| **JWT token** | `MYTHIC_API_TOKEN=<JWT>` | Not needed; `mythic_login` is disabled | **Not** server-bound; governed by Mythic platform permissions and scopes | Compatibility only |
+| **Username / password** | `MYTHIC_USERNAME`/`MYTHIC_PASSWORD` or `mythic_login` | Required (or first tool call when env creds are set) | Governed by Mythic platform permissions; users may access multiple assigned operations | Local development and password-mode E2E tests |
 
 In token mode (`MYTHIC_API_TOKEN` set):
 
@@ -107,55 +107,43 @@ In token mode (`MYTHIC_API_TOKEN` set):
   Rotate the token in Mythic and restart the server to change it.
 - `mythic_is_authenticated` validates the token via whoami and returns
   `authenticated` or `not authenticated` without exposing secrets.
-- `mythic_get_current_user` reports the current Mythic whoami operation.
-- `mythic_create_api_token` defaults `operator_id` to the authenticated user and
-  requires an admin user to target another operator; `mythic_delete_api_token`
-  verifies the token belongs to the current operation and operator (admins may
-  manage tokens for other operators within the same operation).
+- `mythic_get_current_user` reports the authenticated user's Mythic whoami
+  details.
+- `mythic_create_api_token` and `mythic_delete_api_token` forward requests to
+  Mythic, which enforces operation, operator, and scope permissions.
 
 Username/password authentication remains supported for local development, CI,
 and password-mode E2E tests; token-mode E2E tests use `MYTHIC_API_TOKEN`
-without username/password. Operation access and isolation are enforced by
-Mythic platform permissions, scopes, and API token operation binding. The
-server resolves the authenticated session's current operation through the SDK
-(querying whoami once if it is not yet known); there is no local
-expected-operation lock or lifetime pin.
+without username/password. Operation access is managed by the Mythic C2 server
+(platform permissions, scopes, and API token operation binding). API tokens
+are bound by Mythic to one operation; password/JWT users may access multiple
+assigned operations. The MCP server does not pin or filter operations locally.
 
-### Operation Scoping and Isolation
+### Operation Access and Authorization
 
-The server operates in the authenticated session's current Mythic operation.
-Operation isolation is enforced at the platform level (Mythic permissions,
-scopes, and API token operation binding), while the server scopes queries and
-result handling to the session's current operation:
+Operation access is enforced by Mythic C2 platform permissions, scopes, and
+API token operation binding. The MCP server does not maintain an
+expected-operation lock, a current-operation pin, or local result filtering:
 
-- On data tool calls, the SDK ensures authentication and resolves the
-  authenticated account's current operation ID (querying `whoami` once when it
-  is not yet known), and handlers use it to scope queries and validate results.
-  The operation is not re-resolved on every call; there is no local
-  expected-operation lock, lifetime pin, or drift check.
-- Tools that accept an explicit `operation_id` (`mythic_get_hosts`,
-  `mythic_get_host_network_map`, `mythic_get_payload_on_host`,
-  `mythic_get_latest_responses`, `mythic_create_api_token`) validate it against
-  the current operation ID as an SDK boundary and reject cross-operation
-  requests. When omitted, the current operation ID is used.
-- Data tool handlers fail closed: operation-owned result rows must carry an
-  operation ID greater than zero that exactly matches the current operation.
-  Rows with a missing, zero, or mismatched operation ID are rejected (or
-  filtered out) rather than treated as allowed. Verified ownership joins are
-  used where a table has no direct `operation_id` (for example callback tokens
-  and loaded commands via their callback, and ATT&CK task mappings via task).
-- Global definition tables that have no operation ownership (C2 profile
-  definitions/parameters, commands, payload types, build parameters, and
-  ATT&CK definitions) are documented exceptions: they are read-only shared
-  metadata. Global C2 profile listener control and container output are not
-  exposed by this server.
-- Explicit `mythic_logout` clears session state and SDK credentials atomically
-  and blocks automatic re-authentication; failed logins also clear credentials
-  instead of retrying silently. `mythic_is_authenticated` revalidates with a
-  fresh upstream whoami while honoring logout state.
-- Operation management, operator administration, and cross-operation read tools
-  are not exposed by this server (the catalog is 118 tools across 17
-  categories).
+- Tool calls are forwarded to Mythic. When a tool accepts an optional
+  `operation_id` (`mythic_get_hosts`, `mythic_get_host_network_map`,
+  `mythic_get_payload_on_host`, `mythic_get_latest_responses`,
+  `mythic_search_responses`, `mythic_create_api_token`), the value is passed
+  to Mythic, which enforces access; omitting it uses Mythic's current/default
+  operation where the SDK requires one.
+- Returned rows and objects come from Mythic; the MCP server does not filter
+  or reject them based on a locally resolved operation.
+- Mythic API tokens are bound to one operation by the Mythic server.
+  Password/JWT sessions may access multiple operations assigned to the user,
+  as determined by Mythic.
+- Session behavior remains: explicit `mythic_logout` clears session state and
+  SDK credentials atomically and blocks automatic re-authentication; failed
+  logins clear credentials instead of retrying silently.
+  `mythic_is_authenticated` revalidates with a fresh upstream whoami while
+  honoring logout state and does not require a current operation.
+- Operation management, operator administration, and global C2 listener
+  control tools are not exposed by this server (the catalog is 118 tools
+  across 17 categories).
 
 ## Project Layout
 

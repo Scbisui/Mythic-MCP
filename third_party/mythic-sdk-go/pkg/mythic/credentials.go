@@ -31,14 +31,9 @@ func parseCredentialTimestamp(ts string) (time.Time, error) {
 	return time.Time{}, lastErr
 }
 
-// GetCredentials retrieves all credentials for the current operation.
+// GetCredentials retrieves all credentials.
 func (c *Client) GetCredentials(ctx context.Context) ([]*types.Credential, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
-		return nil, err
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetCredentials", 0)
-	if err != nil {
 		return nil, err
 	}
 
@@ -56,29 +51,22 @@ func (c *Client) GetCredentials(ctx context.Context) ([]*types.Credential, error
 			Timestamp   string          `graphql:"timestamp"`
 			Deleted     bool            `graphql:"deleted"`
 			Metadata    json.RawMessage `graphql:"metadata"`
-		} `graphql:"credential(where: {operation_id: {_eq: $operation_id}, deleted: {_eq: false}}, order_by: {timestamp: desc})"`
+		} `graphql:"credential(where: {deleted: {_eq: false}}, order_by: {timestamp: desc})"`
 	}
 
-	variables := map[string]interface{}{
-		"operation_id": operationID,
-	}
-
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, nil)
 	if err != nil {
 		return nil, WrapError("GetCredentials", err, "failed to query credentials")
 	}
 
-	credentials := make([]*types.Credential, 0, len(query.Credential))
-	for _, cred := range query.Credential {
-		if !sameOperationRow(cred.OperationID, operationID) {
-			continue
-		}
+	credentials := make([]*types.Credential, len(query.Credential))
+	for i, cred := range query.Credential {
 		timestamp, err := parseCredentialTimestamp(cred.Timestamp)
 		if err != nil {
 			return nil, WrapError("GetCredentials", err, "failed to parse credential timestamp")
 		}
 
-		credentials = append(credentials, &types.Credential{
+		credentials[i] = &types.Credential{
 			ID:          cred.ID,
 			Type:        cred.Type,
 			Account:     cred.Account,
@@ -91,14 +79,13 @@ func (c *Client) GetCredentials(ctx context.Context) ([]*types.Credential, error
 			Timestamp:   timestamp,
 			Deleted:     cred.Deleted,
 			Metadata:    jsonbToString(cred.Metadata),
-		})
+		}
 	}
 
 	return credentials, nil
 }
 
-// GetCredentialByID retrieves a specific credential by ID within the current
-// operation.
+// GetCredentialByID retrieves a specific credential by ID.
 func (c *Client) GetCredentialByID(ctx context.Context, credentialID int) (*types.Credential, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -106,11 +93,6 @@ func (c *Client) GetCredentialByID(ctx context.Context, credentialID int) (*type
 
 	if credentialID == 0 {
 		return nil, WrapError("GetCredentialByID", ErrInvalidInput, "credential ID is required")
-	}
-
-	operationID, err := c.resolveOperationFor(ctx, "GetCredentialByID", 0)
-	if err != nil {
-		return nil, err
 	}
 
 	var query struct {
@@ -127,15 +109,14 @@ func (c *Client) GetCredentialByID(ctx context.Context, credentialID int) (*type
 			Timestamp   string          `graphql:"timestamp"`
 			Deleted     bool            `graphql:"deleted"`
 			Metadata    json.RawMessage `graphql:"metadata"`
-		} `graphql:"credential(where: {id: {_eq: $id}, operation_id: {_eq: $operation_id}}, limit: 1)"`
+		} `graphql:"credential(where: {id: {_eq: $id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"id":           credentialID,
-		"operation_id": operationID,
+		"id": credentialID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetCredentialByID", err, "failed to query credential")
 	}
@@ -145,9 +126,6 @@ func (c *Client) GetCredentialByID(ctx context.Context, credentialID int) (*type
 	}
 
 	cred := query.Credential[0]
-	if err := rejectCrossOperationRow("GetCredentialByID", cred.OperationID, operationID, "credential"); err != nil {
-		return nil, err
-	}
 	timestamp, err := parseCredentialTimestamp(cred.Timestamp)
 	if err != nil {
 		return nil, WrapError("GetCredentialByID", err, "failed to parse credential timestamp")
@@ -170,7 +148,6 @@ func (c *Client) GetCredentialByID(ctx context.Context, credentialID int) (*type
 }
 
 // GetCredentialsByOperation retrieves credentials for a specific operation.
-// A nonzero operationID must match the client's pinned/current operation.
 func (c *Client) GetCredentialsByOperation(ctx context.Context, operationID int) ([]*types.Credential, error) {
 	if err := c.EnsureAuthenticated(ctx); err != nil {
 		return nil, err
@@ -207,17 +184,14 @@ func (c *Client) GetCredentialsByOperation(ctx context.Context, operationID int)
 		return nil, WrapError("GetCredentialsByOperation", err, "failed to query credentials")
 	}
 
-	credentials := make([]*types.Credential, 0, len(query.Credential))
-	for _, cred := range query.Credential {
-		if !sameOperationRow(cred.OperationID, operationID) {
-			continue
-		}
+	credentials := make([]*types.Credential, len(query.Credential))
+	for i, cred := range query.Credential {
 		timestamp, err := parseCredentialTimestamp(cred.Timestamp)
 		if err != nil {
 			return nil, WrapError("GetCredentialsByOperation", err, "failed to parse credential timestamp")
 		}
 
-		credentials = append(credentials, &types.Credential{
+		credentials[i] = &types.Credential{
 			ID:          cred.ID,
 			Type:        cred.Type,
 			Account:     cred.Account,
@@ -230,7 +204,7 @@ func (c *Client) GetCredentialsByOperation(ctx context.Context, operationID int)
 			Timestamp:   timestamp,
 			Deleted:     cred.Deleted,
 			Metadata:    jsonbToString(cred.Metadata),
-		})
+		}
 	}
 
 	return credentials, nil
@@ -258,12 +232,6 @@ func (c *Client) CreateCredential(ctx context.Context, req *types.CreateCredenti
 		return nil, WrapError("CreateCredential", ErrInvalidInput, "credential value is required")
 	}
 
-	// Creation is scoped to the pinned/current operation.
-	operationID, err := c.resolveOperationFor(ctx, "CreateCredential", 0)
-	if err != nil {
-		return nil, err
-	}
-
 	var mutation struct {
 		CreateCredential struct {
 			Status string `graphql:"status"`
@@ -280,7 +248,7 @@ func (c *Client) CreateCredential(ctx context.Context, req *types.CreateCredenti
 		"comment":         req.Comment,
 	}
 
-	err = c.executeMutation(ctx, &mutation, variables)
+	err := c.executeMutation(ctx, &mutation, variables)
 	if err != nil {
 		return nil, WrapError("CreateCredential", err, "failed to create credential")
 	}
@@ -288,20 +256,13 @@ func (c *Client) CreateCredential(ctx context.Context, req *types.CreateCredenti
 	if mutation.CreateCredential.Status != "success" {
 		return nil, WrapError("CreateCredential", ErrOperationFailed, mutation.CreateCredential.Error)
 	}
-
-	// Return credential with the provided data
-	credential := &types.Credential{
-		ID:          mutation.CreateCredential.ID,
-		Type:        req.Type,
-		Account:     req.Account,
-		Realm:       req.Realm,
-		Credential:  req.Credential,
-		Comment:     req.Comment,
-		OperationID: operationID,
-		Metadata:    req.Metadata,
+	if mutation.CreateCredential.ID <= 0 {
+		return nil, WrapError("CreateCredential", ErrInvalidResponse, "no credential ID returned")
 	}
 
-	return credential, nil
+	// Fetch the complete server-side credential record (including
+	// operation_id, operator_id, timestamp, and metadata).
+	return c.GetCredentialByID(ctx, mutation.CreateCredential.ID)
 }
 
 // UpdateCredential updates an existing credential.
@@ -325,15 +286,6 @@ func (c *Client) UpdateCredential(ctx context.Context, req *types.UpdateCredenti
 
 	if !hasUpdates {
 		return nil, WrapError("UpdateCredential", ErrInvalidInput, "no fields to update")
-	}
-
-	// Verify the target credential belongs to the pinned/current operation
-	// before invoking the update action.
-	if _, err := c.resolveOperationFor(ctx, "UpdateCredential", 0); err != nil {
-		return nil, err
-	}
-	if _, err := c.GetCredentialByID(ctx, req.ID); err != nil {
-		return nil, WrapError("UpdateCredential", err, "failed to verify credential operation")
 	}
 
 	// Mythic v4 exposes the credential table as select-only. Updates and

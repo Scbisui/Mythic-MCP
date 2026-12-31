@@ -85,8 +85,8 @@ func (c *Client) Subscribe(ctx context.Context, config *types.SubscriptionConfig
 		bufferSize = 100
 	}
 
-	// Resolve and validate the operation for this subscription. A nonzero
-	// config.OperationID must match the client's pinned/current operation.
+	// Resolve the operation for this subscription. A nonzero config.OperationID
+	// is used as provided; Mythic enforces access permissions server-side.
 	operationID, err := c.resolveOperationFor(ctx, "Subscribe", config.OperationID)
 	if err != nil {
 		return nil, err

@@ -1,35 +1,34 @@
 # Troubleshooting
 
-Symptom → likely cause → action guide for the Mythic MCP Server. Stay within the current Mythic operation and do not retry in loops or probe alternate IDs/operations.
+Symptom → likely cause → action guide for the Mythic MCP Server. Stay within the operator-approved Mythic operation scope and do not retry in loops or probe alternate IDs/operations.
 
 ## Authentication and connection
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| `not authenticated` / `mythic_is_authenticated` returns `not authenticated` | No active password session; explicit `mythic_logout`; token expired/revoked/invalid; or whoami cannot resolve the account/token's current operation | Check server mode. In token mode, ask the operator to verify/rotate `MYTHIC_API_TOKEN` and restart the server. In password mode, call `mythic_login` once with valid credentials. Do not loop retries. |
+| `not authenticated` / `mythic_is_authenticated` returns `not authenticated` | No active password session; explicit `mythic_logout`; token expired/revoked/invalid; or whoami cannot verify the account/token | Check server mode. In token mode, ask the operator to verify/rotate `MYTHIC_API_TOKEN` and restart the server. In password mode, call `mythic_login` once with valid credentials. Do not loop retries. |
 | `authentication failed — invalid credentials, expired/legacy v3 API token, or server unreachable` | Wrong username/password, revoked/expired/wildcard-missing token, Mythic 3.x token, or network/TLS failure | Verify `MYTHIC_URL` reachability from the server container; confirm a Mythic 4 token (`mtk_...`) and scopes; for self-signed lab certificates verify `MYTHIC_SKIP_TLS_VERIFY`/`MYTHIC_SSL` settings. Report to operator. |
 | `server unreachable` / connection refused / TLS errors | Mythic URL wrong, container/network mismatch, Mythic down, or TLS verification failure | Check `MYTHIC_URL` (for Docker, the Mythic nginx service URL), health, and TLS env vars. Do not disable TLS verification without operator approval. |
 | Password-mode `mythic_login` failed, and later calls still fail with `not authenticated` | Failed login clears SDK credentials and records a fatal auth block; logout blocks implicit re-login | Operator must fix credentials, then call `mythic_login` explicitly again. `mythic_is_authenticated` will not silently re-authenticate after logout. |
-| `mythic_refresh_token` fails and auth is then cleared | Refresh rejected or the refreshed session cannot be validated; server fails closed | Operator must fix the account/session and re-login (password mode) or rotate/restart (token mode). |
+| `mythic_refresh_token` fails and auth is then cleared | Refresh rejected or the refreshed session cannot be validated; authentication state is cleared | Operator must fix the account/session and re-login (password mode) or rotate/restart (token mode). |
 
 ## Scope, operation, and permissions
 
 | Symptom | Likely cause | Action |
 |---|---|---|
 | Error contains `missing_scope`, `required scope`, `required scope: <scope>`, `does not have the required scope`, or `insufficient_scope`; message adds `the API token is missing a required Mythic 4 scope; recreate it with the needed scopes` | Current API token lacks a scope for that tool/action | Report the missing scope to the operator. Operator creates a new token with least-privilege scope (or approved wildcard), updates server env, and restarts the server. Do not retry in a loop. |
-| `permission denied: operation_id N does not match the current operation M` | Caller supplied a different `operation_id` than the authenticated session's current Mythic operation | Omit `operation_id` (uses current operation) or pass only the current operation ID after verifying via `mythic_get_current_user`. Never try other operation IDs. |
-| `permission denied` because no current operation could be resolved | Operation scope could not be resolved (auth failed or no current operation selected), or a handler was called without resolved operation state | Verify auth and `mythic_get_current_user`; ensure the account/token has a current operation selected in Mythic. Report unresolved state. |
-| `permission denied: <object> <id> belongs to operation ... not the current operation ...` or `has no valid operation_id` | Target object belongs to another operation or operation ownership could not be verified (fail-closed) | Treat as cross-operation rejection. Do not retry or search other operations; report the ID/message. |
-| `permission denied` creating/deleting API token | Non-admin targeting another operator (`operator_id`) or deleting another operator's token; token belongs to another operation; or token not visible in the current operation | Non-admin users can create and delete their own tokens. Confirm `mythic_get_current_user` admin flag before cross-operator management; only use current operator or admin for cross-operator actions, and only current-operation token IDs. |
+| `permission denied` when passing an explicit `operation_id` | Mythic denied access to that operation for the authenticated session (for example an API token bound to a different operation) | Omit `operation_id` to use Mythic's current/default operation, or pass an operation the session is authorized to use after verifying with the operator. Never probe other operation IDs. |
+| `permission denied` from Mythic (operation, scope, or ownership) | Mythic platform permissions, scopes, or API token binding do not allow the requested operation/action | Stop and report the message; do not retry or probe other IDs or operations. |
+| `permission denied` creating/deleting API token | Mythic rejected the operator, operation, scope, or ownership for the authenticated session | Confirm the target operation, operator, and scopes with the operator; use only IDs within the approved scope. |
 | `permission denied` on admin-only Mythic actions (for example some C2 operations) | Authenticated account lacks required Mythic admin role/privilege | Report to operator; do not attempt alternate tools to bypass authorization. |
 
 ## Not found and IDs
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| `... not found: not found` (for example `callback with display_id 7 not found`) | Passed internal DB `id` instead of display ID; wrong object type; stale/deleted ID; or object is outside the current Mythic operation | Re-list the category and take the current `display_id` (callbacks/tasks) or other returned ID. Remember `mythic_get_payload_commands` needs integer `payload_id` (payload object `id`), while most payload tools use `payload_uuid`. |
+| `... not found: not found` (for example `callback with display_id 7 not found`) | Passed internal DB `id` instead of display ID; wrong object type; stale/deleted ID; or object is not accessible to the session | Re-list the category and take the current `display_id` (callbacks/tasks) or other returned ID. Remember `mythic_get_payload_commands` needs integer `payload_id` (payload object `id`), while most payload tools use `payload_uuid`. |
 | `documentation not found at path: ...` | Path does not match any docs entry | Call `mythic_list_documentation` and use an exact `[path: "..."]` value; paths are case-insensitive/normalized, spaces become hyphens. |
-| Host lookup fails or returns wrong host | Host IDs can be operation-scoped synthetic IDs; hostname tools need a hostname | Use `host_id` from `mythic_get_hosts` for ID-based host/process calls, or use hostname-based tools. Never guess IDs. |
+| Host lookup fails or returns wrong host | Host IDs can be operation-specific synthetic IDs; hostname tools need a hostname | Use `host_id` from `mythic_get_hosts` for ID-based host/process calls, or use hostname-based tools. Never guess IDs. |
 | Tagging task/callback fails | `source_id` used internal ID, or wrong `source_type` | For `source_type` `"task"` or `"callback"`, use the display ID; for other source types use the object ID returned by that tool. |
 
 ## Token mode and auth tools
@@ -45,9 +44,9 @@ Symptom → likely cause → action guide for the Mythic MCP Server. Stay within
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| Empty list (`items: []`, `count: 0`) | Genuinely no matching data; wrong filter; stale/other-operation object; rows filtered fail-closed for missing/mismatched `operation_id` (current-operation filtering); or limit too low | Re-list with current data and correct filter/display ID. Check whether an argument filter is exact-match (`mythic_search_tasks` `command`). Do not widen scope to another operation. |
+| Empty list (`items: []`, `count: 0`) | Genuinely no matching data; wrong filter; stale/inaccessible object; or limit too low | Re-list with current data and correct filter/display ID. Check whether an argument filter is exact-match (`mythic_search_tasks` `command`). Do not widen beyond the approved scope. |
 | `mythic_search_tasks` rejects call with "at least one filter is required" | No `command`, `status`, or `callback_id` supplied | Provide at least one filter. `limit` defaults to 50, max 200. |
-| Some requested IDs absent from batch/list results | Limits, stale IDs, or cross-operation rows omitted/filtered | For `mythic_get_tasks_batch`, check text summary for missing IDs; for list tools, narrow filters or paginate using limits where available. Never assume every requested ID succeeded. |
+| Some requested IDs absent from batch/list results | Limits, stale IDs, or rows not accessible to the session | For `mythic_get_tasks_batch`, check text summary for missing IDs; for list tools, narrow filters or paginate using limits where available. Never assume every requested ID succeeded. |
 | `mythic_get_files`/`mythic_get_downloaded_files`/task lists truncated | Default limits (100 tasks/files, 50-100 responses) | Use supported limit parameters and filters; summarize rather than requesting everything. |
 
 ## Tasks, waiting, and output
@@ -71,14 +70,14 @@ Symptom → likely cause → action guide for the Mythic MCP Server. Stay within
 |---|---|---|
 | `mythic_issue_task_bulk` partially fails | It tasks callbacks concurrently; per-callback failures are collected, success is not all-or-nothing | Inspect each result in `structuredContent.items` (`callback_id`, `success`, `task`, `error`). Report successes and failures accurately; obtain approval before any retry of failed callbacks. |
 | `mythic_issue_task_bulk` rejects request | Zero callback IDs or more than 50 | Supply 1–50 callback display IDs. |
-| `mythic_get_tasks_batch` omits IDs | Tasks missing, deleted, or outside the current operation are omitted from `items` (filtered fail-closed); text summary may report missing IDs | Use fresh display IDs from list/search; verify `count` and returned IDs. Do not assume omitted tasks are merely delayed. |
+| `mythic_get_tasks_batch` omits IDs | Tasks missing, deleted, or not accessible to the session are omitted from `items`; text summary may report missing IDs | Use fresh display IDs from list/search; verify `count` and returned IDs. Do not assume omitted tasks are merely delayed. |
 
 ## Unavailable or removed tools
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| Client cannot find operation/operator tools (`mythic_get_operations`, `mythic_set_current_operation`, `mythic_get_operators`, etc.) | Intentionally removed; server catalog is scoped to one operation and does not administer operations/operators/global settings | Do not attempt to emulate or bypass with other tools. Ask the operator to perform operation/operator administration in Mythic. |
-| Client cannot find cross-operation list tools (`mythic_get_credentials_by_operation`, `mythic_get_artifacts_by_operation`, `mythic_get_attacks_by_operation`, `mythic_get_tags_by_operation`, etc.) | Intentionally removed; operation-scoped list tools already filter to the current operation | Use the standard operation-scoped tools; never probe cross-operation IDs. |
+| Client cannot find operation/operator tools (`mythic_get_operations`, `mythic_set_current_operation`, `mythic_get_operators`, etc.) | Intentionally removed; the server catalog does not administer operations/operators/global settings | Do not attempt to emulate or bypass with other tools. Ask the operator to perform operation/operator administration in Mythic. |
+| Client cannot find cross-operation list tools (`mythic_get_credentials_by_operation`, `mythic_get_artifacts_by_operation`, `mythic_get_attacks_by_operation`, `mythic_get_tags_by_operation`, etc.) | Intentionally removed; use the standard tools (pass optional `operation_id` where supported); access is enforced by Mythic | Use the standard tools; never probe IDs outside the approved scope. |
 | Client cannot find global C2 listener controls (`mythic_start_c2_profile`, `mythic_stop_c2_profile`, `mythic_get_c2_profile_output`) | Intentionally removed (global listener state affects all operations) | Use `mythic_get_c2_profiles`/`mythic_get_c2_profile` only to inspect definitions/configuration/running state; ask the operator to start/stop listeners or view output in Mythic. |
 | Unknown tool/JSON-RPC method error for a tool named in older docs | Tool was removed or renamed; live catalog has 118 tools | Call MCP `tools/list` or consult [tool-index.md](tool-index.md). Do not call removed endpoints directly. |
 

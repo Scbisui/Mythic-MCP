@@ -110,7 +110,7 @@ func TestE2E_Tags_TagTypes(t *testing.T) {
 	assert.Equal(t, tagTypeName, mapString(createMeta, "name"))
 	assert.Equal(t, "#FF5733", mapString(createMeta, "color"))
 	assert.Equal(t, operationID, mapInt(createMeta, "operation_id"))
-	logEvidence(t, "mythic_create_tag_type", append([]any{"pinned_operation_id", operationID}, tagTypeEvidenceFields(createMeta)...)...)
+	logEvidence(t, "mythic_create_tag_type", append([]any{"session_operation_id", operationID}, tagTypeEvidenceFields(createMeta)...)...)
 
 	deleted := false
 	t.Cleanup(func() {
@@ -121,7 +121,7 @@ func TestE2E_Tags_TagTypes(t *testing.T) {
 			t.Logf("WARNING: failed to clean up tag type %d: %v", tagTypeID, derr)
 		}
 	})
-	logEvidence(t, "mythic_create_tag_type", append([]any{"pinned_operation_id", operationID}, tagTypeEvidenceFields(createMeta)...)...)
+	logEvidence(t, "mythic_create_tag_type", append([]any{"session_operation_id", operationID}, tagTypeEvidenceFields(createMeta)...)...)
 
 	getResult, err := setup.CallMCPTool("mythic_get_tag_type", map[string]interface{}{
 		"tag_type_id": tagTypeID,
@@ -131,7 +131,7 @@ func TestE2E_Tags_TagTypes(t *testing.T) {
 	assert.Equal(t, tagTypeName, mapString(getMeta, "name"))
 	assert.Equal(t, "#FF5733", mapString(getMeta, "color"))
 	assert.Equal(t, operationID, mapInt(getMeta, "operation_id"))
-	logEvidence(t, "mythic_get_tag_type", append([]any{"pinned_operation_id", operationID}, tagTypeEvidenceFields(getMeta)...)...)
+	logEvidence(t, "mythic_get_tag_type", append([]any{"session_operation_id", operationID}, tagTypeEvidenceFields(getMeta)...)...)
 
 	updateResult, err := setup.CallMCPTool("mythic_update_tag_type", map[string]interface{}{
 		"tag_type_id": tagTypeID,
@@ -181,7 +181,7 @@ func TestE2E_Tags_GetTagTypes(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_tag_types")
 	require.NotEmpty(t, content)
-	requireItemsScopedToOperation(t, "mythic_get_tag_types", content, operationID, "tag_types_list")
+	requireItemsWithOperationID(t, "mythic_get_tag_types", content, operationID, "tag_types_list")
 	require.True(t, listContainsIntField(content, "id", tagTypeID), "created tag type %d should be listed", tagTypeID)
 
 	var listed map[string]interface{}
@@ -198,7 +198,7 @@ func TestE2E_Tags_GetTagTypes(t *testing.T) {
 	assert.Equal(t, operationID, mapInt(listed, "operation_id"))
 	logEvidence(t, "mythic_get_tag_types",
 		"operation_id", operationID,
-		"pinned_operation_id", operationID,
+		"session_operation_id", operationID,
 		"count", len(content),
 		"created_found", true,
 		"tag_type_id", mapInt(listed, "id"),
@@ -254,7 +254,7 @@ func TestE2E_Tags_CreateAndApplyTags(t *testing.T) {
 	})
 	require.NoError(t, err)
 	tagsContent := requireContentList(t, getTagsResult, "mythic_get_tags")
-	requireItemsScopedToOperation(t, "mythic_get_tags", tagsContent, operationID, "file_tags")
+	requireItemsWithOperationID(t, "mythic_get_tags", tagsContent, operationID, "file_tags")
 	require.True(t, listContainsIntField(tagsContent, "id", tagID), "file tags should include %d", tagID)
 	firstTag := itemMap(tagsContent, 0)
 	require.NotNil(t, firstTag)
@@ -280,7 +280,7 @@ func TestE2E_Tags_CreateAndApplyTags(t *testing.T) {
 		"source", mapString(getTagMeta, "source"),
 		"source_id", mapInt(getTagMeta, "source_id"),
 		"operation_id", mapInt(getTagMeta, "operation_id"),
-		"pinned_operation_id", operationID)
+		"session_operation_id", operationID)
 
 	// Probe duplicate-tag behavior on the same source/type without making the
 	// suite depend on a specific uniqueness policy; either response is valid.
@@ -372,13 +372,13 @@ func TestE2E_Tags_MultipleTagTypes(t *testing.T) {
 	require.NoError(t, err)
 	content := requireContentList(t, result, "mythic_get_tag_types")
 	require.NotEmpty(t, content)
-	requireItemsScopedToOperation(t, "mythic_get_tag_types", content, operationID, "tag_types_list")
+	requireItemsWithOperationID(t, "mythic_get_tag_types", content, operationID, "tag_types_list")
 	for _, c := range created {
 		assert.True(t, listContainsIntField(content, "id", c.id), "tag type %d should exist", c.id)
 		assert.True(t, listContainsStringField(content, "name", c.name), "tag type %s should exist", c.name)
 		logEvidence(t, "mythic_get_tag_types",
 			"operation_id", operationID,
-			"pinned_operation_id", operationID,
+			"session_operation_id", operationID,
 			"tag_type_id", c.id,
 			"name", c.name,
 			"color", c.color,
@@ -507,7 +507,7 @@ func TestE2E_Tags_FullWorkflow(t *testing.T) {
 	})
 	require.NoError(t, err)
 	tagsContent := requireContentList(t, getTagsResult, "mythic_get_tags")
-	requireItemsScopedToOperation(t, "mythic_get_tags", tagsContent, operationID, "file_tags")
+	requireItemsWithOperationID(t, "mythic_get_tags", tagsContent, operationID, "file_tags")
 	require.True(t, listContainsIntField(tagsContent, "id", tagID))
 
 	getTagResult, err := setup.CallMCPTool("mythic_get_tag", map[string]interface{}{

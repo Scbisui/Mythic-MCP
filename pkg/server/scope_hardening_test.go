@@ -86,8 +86,7 @@ func TestGetCurrentUserReportsFreshWhoamiAndUsesCurrentOperation(t *testing.T) {
 	assert.Equal(t, 42, *current)
 
 	// get_current_user resolves the user freshly via whoami; it reports the
-	// upstream operation rather than a cached value, while the SDK's operation
-	// boundary keeps the current operation stable.
+	// upstream operation and the SDK follows the server-reported operation.
 	text, isErr = callToolText(t, ctx, cs, "mythic_get_current_user", map[string]any{})
 	require.False(t, isErr, "get_current_user failed: %s", text)
 	assert.Contains(t, text, `"name": "DRIFTED"`)
@@ -95,16 +94,16 @@ func TestGetCurrentUserReportsFreshWhoamiAndUsesCurrentOperation(t *testing.T) {
 
 	current = s.mythicClient.GetCurrentOperation()
 	require.NotNil(t, current)
-	assert.Equal(t, 42, *current)
+	assert.Equal(t, 99, *current)
 
 	text, isErr = callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{})
 	require.False(t, isErr, "get_hosts failed: %s", text)
-	assert.Contains(t, text, "Hosts in operation 42")
+	assert.Contains(t, text, "Hosts (0 total)")
 
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Equal(t, 2, whoamiCalls)
-	assert.Equal(t, []int{42}, hostOperationIDs)
+	assert.Equal(t, []int{99}, hostOperationIDs)
 }
 
 func TestIsAuthenticatedValidatesTokenViaWhoami(t *testing.T) {
@@ -161,6 +160,34 @@ func TestIsAuthenticatedValidatesTokenViaWhoami(t *testing.T) {
 		_, meta, err := s.handleIsAuthenticated(ctx, nil, isAuthenticatedArgs{})
 		require.NoError(t, err)
 		assert.Equal(t, false, meta.(map[string]interface{})["authenticated"])
+	})
+
+	t.Run("whoami success with zero current operation reports authenticated", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			req := decodeGQLRequest(t, r)
+			if !strings.Contains(req.Query, "whoami") {
+				t.Errorf("unexpected query: %s", req.Query)
+				http.Error(w, "unexpected query", http.StatusBadRequest)
+				return
+			}
+			writeWhoami(w, 0, "", false)
+		}))
+		defer srv.Close()
+
+		ctx := context.Background()
+		s, err := NewServer(&config.Config{
+			MythicURL: srv.URL,
+			APIToken:  "mtk_valid",
+			SSL:       false,
+		})
+		require.NoError(t, err)
+		defer s.Close()
+		cs := startMCPSession(t, ctx, s)
+
+		text, isErr := callToolText(t, ctx, cs, "mythic_is_authenticated", map[string]any{})
+		require.False(t, isErr)
+		assert.Equal(t, "authenticated", text)
+		assert.Nil(t, s.mythicClient.GetCurrentOperation())
 	})
 
 	t.Run("different operation name still reports authenticated from fresh whoami", func(t *testing.T) {
@@ -230,27 +257,31 @@ func TestCreateAPITokenOperatorOwnership(t *testing.T) {
 		return s, &requests, func() { _ = s.Close(); srv.Close() }
 	}
 
-	t.Run("defaults operator_id to current user and enforces operation", func(t *testing.T) {
+	t.Run("defaults operation and leaves operator_id to Mythic", func(t *testing.T) {
 		s, requests, cleanup := newServer(t, false)
 		defer cleanup()
 
-		_, _, err := s.handleCreateAPIToken(context.Background(), nil, createAPITokenArgs{})
+		_, meta, err := s.handleCreateAPIToken(context.Background(), nil, createAPITokenArgs{})
 		require.NoError(t, err)
 		createReqs := findRequests(*requests, "createAPIToken")
 		require.Len(t, createReqs, 1)
 		assert.Equal(t, 42, gqlInt(t, createReqs[0].Variables, "operation_id"))
-		assert.Equal(t, 11, gqlInt(t, createReqs[0].Variables, "operator_id"))
+		_, hasOperatorID := createReqs[0].Variables["operator_id"]
+		assert.False(t, hasOperatorID, "omitted operator_id must not be sent")
+		assert.Equal(t, 11, meta.(map[string]interface{})["operator_id"])
 	})
 
-	t.Run("non-admin cannot create token for another operator", func(t *testing.T) {
+	t.Run("passes operator_id through without local admin check", func(t *testing.T) {
 		s, requests, cleanup := newServer(t, false)
 		defer cleanup()
 
-		_, _, err := s.handleCreateAPIToken(context.Background(), nil, createAPITokenArgs{OperatorID: 22})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "permission denied")
-		assert.Contains(t, err.Error(), "admin")
-		assert.Empty(t, findRequests(*requests, "createAPIToken"))
+		_, meta, err := s.handleCreateAPIToken(context.Background(), nil, createAPITokenArgs{OperatorID: 22})
+		require.NoError(t, err)
+		createReqs := findRequests(*requests, "createAPIToken")
+		require.Len(t, createReqs, 1)
+		assert.Equal(t, 42, gqlInt(t, createReqs[0].Variables, "operation_id"))
+		assert.Equal(t, 22, gqlInt(t, createReqs[0].Variables, "operator_id"))
+		assert.Equal(t, 22, meta.(map[string]interface{})["operator_id"])
 	})
 
 	t.Run("admin may create token for another operator in current operation", func(t *testing.T) {
@@ -266,8 +297,40 @@ func TestCreateAPITokenOperatorOwnership(t *testing.T) {
 	})
 }
 
-func TestDeleteAPITokenOwnership(t *testing.T) {
-	setup := func(t *testing.T, admin bool, tokens []map[string]interface{}) (*Server, *[]capturedGQLRequest, func()) {
+func TestCreateAPITokenPropagatesMythicPermissionDenial(t *testing.T) {
+	var createCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeGQLRequest(t, r)
+		switch {
+		case strings.Contains(req.Query, "whoami"):
+			writeWhoami(w, 42, "GOAD_LAB", false)
+		case strings.Contains(req.Query, "createAPIToken"):
+			createCalls++
+			writeGQLData(w, map[string]interface{}{
+				"createAPIToken": map[string]interface{}{
+					"status": "error",
+					"error":  "permission denied: operator 22 is not accessible",
+				},
+			})
+		default:
+			t.Errorf("unexpected query: %s", req.Query)
+			http.Error(w, "unexpected query", http.StatusBadRequest)
+		}
+	}))
+	defer srv.Close()
+
+	s, err := NewServer(&config.Config{MythicURL: srv.URL, APIToken: "mtk_only", SSL: false})
+	require.NoError(t, err)
+	defer s.Close()
+
+	_, _, err = s.handleCreateAPIToken(context.Background(), nil, createAPITokenArgs{OperatorID: 22})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "permission denied")
+	assert.Equal(t, 1, createCalls, "request must be sent to Mythic for authorization")
+}
+
+func TestDeleteAPITokenSendsMutationDirectly(t *testing.T) {
+	newServer := func(t *testing.T, deny bool) (*Server, *[]capturedGQLRequest, func()) {
 		t.Helper()
 		var mu sync.Mutex
 		var requests []capturedGQLRequest
@@ -276,106 +339,60 @@ func TestDeleteAPITokenOwnership(t *testing.T) {
 			mu.Lock()
 			requests = append(requests, capturedGQLRequest{Query: req.Query, Variables: req.Variables})
 			mu.Unlock()
-			switch {
-			case strings.Contains(req.Query, "whoami"):
-				writeWhoami(w, 42, "GOAD_LAB", admin)
-			case strings.Contains(req.Query, "deleteAPIToken"):
-				writeGQLData(w, map[string]interface{}{
-					"deleteAPIToken": map[string]interface{}{"status": "success", "error": nil},
-				})
-			case strings.Contains(req.Query, "apitokens"):
-				if strings.Contains(req.Query, "limit: 1") {
-					// SDK DeleteAPIToken ownership verification query.
-					opID := gqlInt(t, req.Variables, "operation_id")
-					id := gqlInt(t, req.Variables, "token_id")
-					rows := make([]interface{}, 0, 1)
-					for _, tok := range tokens {
-						if int(tok["id"].(int)) == id && tok["operation_id"].(int) == opID {
-							rows = append(rows, map[string]interface{}{"id": id, "operation_id": opID})
-						}
-					}
-					writeGQLData(w, map[string]interface{}{"apitokens": rows})
-					return
-				}
-				opID := gqlInt(t, req.Variables, "operation_id")
-				visible := make([]interface{}, 0, len(tokens))
-				for _, tok := range tokens {
-					if tok["operation_id"].(int) == opID {
-						visible = append(visible, tok)
-					}
-				}
-				writeGQLData(w, map[string]interface{}{"apitokens": visible})
-			default:
+			if !strings.Contains(req.Query, "deleteAPIToken") {
 				t.Errorf("unexpected query: %s", req.Query)
 				http.Error(w, "unexpected query", http.StatusBadRequest)
+				return
 			}
+			if deny {
+				writeGQLData(w, map[string]interface{}{
+					"deleteAPIToken": map[string]interface{}{
+						"status": "error",
+						"error":  "permission denied: token belongs to another operator",
+					},
+				})
+				return
+			}
+			writeGQLData(w, map[string]interface{}{
+				"deleteAPIToken": map[string]interface{}{"status": "success", "error": nil},
+			})
 		}))
 		s, err := NewServer(&config.Config{MythicURL: srv.URL, APIToken: "mtk_only", SSL: false})
 		require.NoError(t, err)
 		return s, &requests, func() { _ = s.Close(); srv.Close() }
 	}
 
-	token := func(id, opID, opUser int) map[string]interface{} {
-		return map[string]interface{}{
-			"id":            id,
-			"token_value":   "stored-hash",
-			"token_type":    "api",
-			"active":        true,
-			"creation_time": "2026-01-01T00:00:00Z",
-			"operator_id":   opUser,
-			"operation_id":  opID,
-			"name":          "test",
-			"deleted":       false,
+	t.Run("sends delete mutation directly for any token id", func(t *testing.T) {
+		for _, tokenID := range []int{7, 8, 9} {
+			s, requests, cleanup := newServer(t, false)
+			_, _, err := s.handleDeleteAPIToken(context.Background(), nil, deleteAPITokenArgs{TokenID: tokenID})
+			require.NoError(t, err)
+
+			deleteReqs := findRequests(*requests, "deleteAPIToken")
+			require.Len(t, deleteReqs, 1)
+			assert.Equal(t, tokenID, gqlInt(t, deleteReqs[0].Variables, "token_id"))
+			assert.Len(t, *requests, 1, "only the delete mutation may be sent")
+			cleanup()
 		}
-	}
-
-	t.Run("deletes own token in current operation", func(t *testing.T) {
-		s, requests, cleanup := setup(t, false, []map[string]interface{}{token(7, 42, 11)})
-		defer cleanup()
-
-		_, _, err := s.handleDeleteAPIToken(context.Background(), nil, deleteAPITokenArgs{TokenID: 7})
-		require.NoError(t, err)
-		assert.Len(t, findRequests(*requests, "deleteAPIToken"), 1)
 	})
 
-	t.Run("rejects token belonging to another operation", func(t *testing.T) {
-		s, requests, cleanup := setup(t, false, []map[string]interface{}{token(8, 99, 11)})
+	t.Run("propagates Mythic permission denial", func(t *testing.T) {
+		s, requests, cleanup := newServer(t, true)
 		defer cleanup()
 
 		_, _, err := s.handleDeleteAPIToken(context.Background(), nil, deleteAPITokenArgs{TokenID: 8})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "permission denied")
-		assert.Contains(t, err.Error(), "current operation 42")
-		assert.Empty(t, findRequests(*requests, "deleteAPIToken"))
-	})
-
-	t.Run("non-admin cannot delete another operator token", func(t *testing.T) {
-		s, requests, cleanup := setup(t, false, []map[string]interface{}{token(9, 42, 22)})
-		defer cleanup()
-
-		_, _, err := s.handleDeleteAPIToken(context.Background(), nil, deleteAPITokenArgs{TokenID: 9})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "permission denied")
-		assert.Contains(t, err.Error(), "operator 22")
-		assert.Empty(t, findRequests(*requests, "deleteAPIToken"))
-	})
-
-	t.Run("admin may delete another operator token in current operation", func(t *testing.T) {
-		s, requests, cleanup := setup(t, true, []map[string]interface{}{token(10, 42, 22)})
-		defer cleanup()
-
-		_, _, err := s.handleDeleteAPIToken(context.Background(), nil, deleteAPITokenArgs{TokenID: 10})
-		require.NoError(t, err)
 		assert.Len(t, findRequests(*requests, "deleteAPIToken"), 1)
 	})
 
-	t.Run("rejects token not visible in current operation", func(t *testing.T) {
-		s, requests, cleanup := setup(t, false, []map[string]interface{}{})
+	t.Run("rejects non-positive token id before calling Mythic", func(t *testing.T) {
+		s, requests, cleanup := newServer(t, false)
 		defer cleanup()
 
-		_, _, err := s.handleDeleteAPIToken(context.Background(), nil, deleteAPITokenArgs{TokenID: 404})
+		_, _, err := s.handleDeleteAPIToken(context.Background(), nil, deleteAPITokenArgs{TokenID: 0})
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "permission denied")
+		assert.Contains(t, err.Error(), "token_id must be positive")
 		assert.Empty(t, findRequests(*requests, "deleteAPIToken"))
 	})
 }
@@ -407,17 +424,41 @@ func TestAuthModeDescription(t *testing.T) {
 	assert.Contains(t, desc, "mythic_login")
 }
 
-func TestReadToolsFilterCrossOperationRows(t *testing.T) {
+func TestReadToolsReturnRowsAcrossOperationsUnfiltered(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeGQLRequest(t, r)
 		switch {
-		case strings.Contains(req.Query, "whoami"):
-			writeWhoami(w, 42, "GOAD_LAB", false)
-		case strings.Contains(req.Query, "callback(") && strings.Contains(req.Query, "order_by: {id: desc}"):
+		case strings.Contains(req.Query, "callback(order_by: {id: desc})"):
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Errorf("callbacks query must not be filtered by operation_id: %v", req.Variables)
+			}
 			writeGQLData(w, map[string]interface{}{
 				"callback": []interface{}{
 					map[string]interface{}{"id": 1, "display_id": 1, "host": "h1", "operation_id": 42, "active": true, "os": "Linux"},
 					map[string]interface{}{"id": 2, "display_id": 2, "host": "h2", "operation_id": 99, "active": true, "os": "Linux"},
+					map[string]interface{}{"id": 3, "display_id": 3, "host": "h3", "active": true, "os": "Linux"},
+				},
+			})
+		case strings.Contains(req.Query, "credential(where: {deleted: {_eq: false}}"):
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Errorf("credentials query must not be filtered by operation_id: %v", req.Variables)
+			}
+			writeGQLData(w, map[string]interface{}{
+				"credential": []interface{}{
+					map[string]interface{}{"id": 1, "type": "plaintext", "account": "a1", "realm": "r", "credential_text": "p", "operation_id": 42, "timestamp": "2026-01-01T00:00:00Z"},
+					map[string]interface{}{"id": 2, "type": "plaintext", "account": "a2", "realm": "r", "credential_text": "p", "operation_id": 99, "timestamp": "2026-01-01T00:00:00Z"},
+					map[string]interface{}{"id": 3, "type": "plaintext", "account": "a3", "realm": "r", "credential_text": "p", "timestamp": "2026-01-01T00:00:00Z"},
+				},
+			})
+		case strings.Contains(req.Query, `mythictree(where: {tree_type: {_eq: "process"}`):
+			if _, ok := req.Variables["operation_id"]; ok {
+				t.Errorf("processes query must not be filtered by operation_id: %v", req.Variables)
+			}
+			writeGQLData(w, map[string]interface{}{
+				"mythictree": []interface{}{
+					map[string]interface{}{"id": 1, "name": "p1", "host": "h1", "operation_id": 42, "metadata": map[string]interface{}{"process_id": 10, "parent_process_id": 0}, "timestamp": "2026-01-01T00:00:00"},
+					map[string]interface{}{"id": 2, "name": "p2", "host": "h1", "operation_id": 99, "metadata": map[string]interface{}{"process_id": 20, "parent_process_id": 0}, "timestamp": "2026-01-01T00:00:00"},
+					map[string]interface{}{"id": 3, "name": "p3", "host": "h1", "metadata": map[string]interface{}{"process_id": 30, "parent_process_id": 0}, "timestamp": "2026-01-01T00:00:00"},
 				},
 			})
 		default:
@@ -436,8 +477,23 @@ func TestReadToolsFilterCrossOperationRows(t *testing.T) {
 	text, isErr := callToolText(t, ctx, cs, "mythic_get_all_callbacks", map[string]any{})
 	require.False(t, isErr, "get_all_callbacks failed: %s", text)
 	assert.Contains(t, text, "h1")
-	assert.NotContains(t, text, "h2")
-	assert.Contains(t, text, "All callbacks (1 total)")
+	assert.Contains(t, text, "h2")
+	assert.Contains(t, text, "h3")
+	assert.Contains(t, text, "All callbacks (3 total)")
+
+	text, isErr = callToolText(t, ctx, cs, "mythic_get_credentials", map[string]any{})
+	require.False(t, isErr, "get_credentials failed: %s", text)
+	assert.Contains(t, text, "a1")
+	assert.Contains(t, text, "a2")
+	assert.Contains(t, text, "a3")
+	assert.Contains(t, text, "Credentials (3 total)")
+
+	text, isErr = callToolText(t, ctx, cs, "mythic_get_processes", map[string]any{})
+	require.False(t, isErr, "get_processes failed: %s", text)
+	assert.Contains(t, text, "p1")
+	assert.Contains(t, text, "p2")
+	assert.Contains(t, text, "p3")
+	assert.Contains(t, text, "All processes (3 total)")
 }
 
 func TestLogoutPreventsImplicitRelogin(t *testing.T) {
@@ -454,8 +510,8 @@ func TestLogoutPreventsImplicitRelogin(t *testing.T) {
 	_, _, err = s.handleLogout(ctx, nil, logoutArgs{})
 	require.NoError(t, err)
 
-	// Neither is_authenticated nor a guarded data tool may silently log back
-	// in using configured username/password credentials after logout.
+	// Neither is_authenticated nor a data tool may silently log back in using
+	// configured username/password credentials after logout.
 	text, _, err := s.handleIsAuthenticated(ctx, nil, isAuthenticatedArgs{})
 	require.NoError(t, err)
 	assert.Equal(t, "not authenticated", text.Content[0].(*mcp.TextContent).Text)

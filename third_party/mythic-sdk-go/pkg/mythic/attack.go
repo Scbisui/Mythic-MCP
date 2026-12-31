@@ -137,14 +137,6 @@ func (c *Client) GetAttackByTask(ctx context.Context, taskID int) ([]*types.Atta
 		return nil, WrapError("GetAttackByTask", ErrInvalidInput, "task ID is required")
 	}
 
-	operationID, err := c.resolveOperationFor(ctx, "GetAttackByTask", 0)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.verifyTaskOperation(ctx, "GetAttackByTask", taskID, operationID); err != nil {
-		return nil, err
-	}
-
 	var query struct {
 		AttackTask []struct {
 			ID       int `graphql:"id"`
@@ -153,30 +145,26 @@ func (c *Client) GetAttackByTask(ctx context.Context, taskID int) ([]*types.Atta
 			Task     struct {
 				OperationID int `graphql:"operation_id"`
 			} `graphql:"task"`
-		} `graphql:"attacktask(where: {task_id: {_eq: $task_id}, task: {operation_id: {_eq: $operation_id}}})"`
+		} `graphql:"attacktask(where: {task_id: {_eq: $task_id}})"`
 	}
 
 	variables := map[string]interface{}{
-		"task_id":      taskID,
-		"operation_id": operationID,
+		"task_id": taskID,
 	}
 
-	err = c.executeQuery(ctx, &query, variables)
+	err := c.executeQuery(ctx, &query, variables)
 	if err != nil {
 		return nil, WrapError("GetAttackByTask", err, "failed to query MITRE ATT&CK tags for task")
 	}
 
-	attackTasks := make([]*types.AttackTask, 0, len(query.AttackTask))
-	for _, at := range query.AttackTask {
-		if !sameOperationRow(at.Task.OperationID, operationID) {
-			continue
-		}
-		attackTasks = append(attackTasks, &types.AttackTask{
+	attackTasks := make([]*types.AttackTask, len(query.AttackTask))
+	for i, at := range query.AttackTask {
+		attackTasks[i] = &types.AttackTask{
 			ID:          at.ID,
 			AttackID:    at.AttackID,
 			TaskID:      at.TaskID,
 			OperationID: at.Task.OperationID,
-		})
+		}
 	}
 
 	return attackTasks, nil
