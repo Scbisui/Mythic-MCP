@@ -1525,3 +1525,24 @@ func TestOperationOwnedNestedFieldsRemainPopulatedWithoutScopedFilters(t *testin
 		t.Fatalf("GetBuildParameterInstancesByPayload buildparameter = %+v", payloadInstances[0].BuildParameter)
 	}
 }
+
+func TestWrapActionErrorClassifiesMissingResources(t *testing.T) {
+	cases := []struct {
+		name    string
+		message string
+		want    error
+	}{
+		{"callback not found", "update failed: Failed to get callback: operation failed", ErrNotFound},
+		{"credential not found", "Failed to get credential: operation failed", ErrNotFound},
+		{"tag type not found", "Failed to fetch tagtype: sql: no rows in result set: operation failed", ErrNotFound},
+		{"other action failure", "permission denied", ErrOperationFailed},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := wrapActionError("TestAction", tc.message)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("wrapActionError(%q) = %v, want %v", tc.message, err, tc.want)
+			}
+		})
+	}
+}

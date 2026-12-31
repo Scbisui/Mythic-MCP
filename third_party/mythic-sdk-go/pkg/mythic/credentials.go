@@ -345,7 +345,7 @@ func (c *Client) UpdateCredential(ctx context.Context, req *types.UpdateCredenti
 		return nil, WrapError("UpdateCredential", ErrInvalidResponse, "unexpected response format from updateCredential")
 	}
 	if rawString(data, "status") != "success" {
-		return nil, WrapError("UpdateCredential", ErrOperationFailed, rawString(data, "error"))
+		return nil, wrapActionError("UpdateCredential", rawString(data, "error"))
 	}
 
 	// Fetch the complete Credential record (including operation_id, operator_id,

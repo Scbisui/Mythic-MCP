@@ -306,7 +306,7 @@ func (c *Client) DeleteTagType(ctx context.Context, tagTypeID int) error {
 	}
 
 	if mutation.DeleteTagtype.Status != "success" {
-		return WrapError("DeleteTagType", ErrOperationFailed, mutation.DeleteTagtype.Error)
+		return wrapActionError("DeleteTagType", mutation.DeleteTagtype.Error)
 	}
 
 	return nil

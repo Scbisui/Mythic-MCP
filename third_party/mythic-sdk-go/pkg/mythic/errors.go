@@ -1,6 +1,9 @@
 package mythic
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Error represents a Mythic SDK error.
 type Error struct {
@@ -82,4 +85,17 @@ func WrapError(op string, err error, message string) error {
 		Err:     err,
 		Message: message,
 	}
+}
+
+// wrapActionError wraps a non-success Mythic GraphQL action result. Some
+// actions report a missing target only through generic error text instead of a
+// not-found status, so recognize those messages as ErrNotFound.
+func wrapActionError(op, message string) error {
+	lower := strings.ToLower(message)
+	if strings.Contains(lower, "no rows in result set") ||
+		strings.Contains(lower, "failed to get callback") ||
+		strings.Contains(lower, "failed to get credential") {
+		return WrapError(op, ErrNotFound, message)
+	}
+	return WrapError(op, ErrOperationFailed, message)
 }

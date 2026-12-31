@@ -390,7 +390,7 @@ func (c *Client) UpdateCallback(ctx context.Context, req *types.CallbackUpdateRe
 	}
 	if status, _ := data["status"].(string); status != "success" {
 		errMsg, _ := data["error"].(string)
-		return WrapError("UpdateCallback", ErrOperationFailed, fmt.Sprintf("update failed: %s", errMsg))
+		return wrapActionError("UpdateCallback", fmt.Sprintf("update failed: %s", errMsg))
 	}
 	return nil
 }
@@ -679,7 +679,7 @@ func (c *Client) ExportCallbackConfig(ctx context.Context, callbackDisplayID int
 	}
 
 	if query.ExportCallbackConfig.Status != "success" {
-		return "", WrapError("ExportCallbackConfig", ErrInvalidResponse, fmt.Sprintf("export failed: %s", query.ExportCallbackConfig.Error))
+		return "", wrapActionError("ExportCallbackConfig", fmt.Sprintf("export failed: %s", query.ExportCallbackConfig.Error))
 	}
 
 	return query.ExportCallbackConfig.Config, nil
