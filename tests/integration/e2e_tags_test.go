@@ -92,7 +92,7 @@ func createTempTagType(t *testing.T, setup *MCPTestSetup, prefix, description, c
 
 // TestE2E_Tags_TagTypes tests tag type management
 func TestE2E_Tags_TagTypes(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	tagTypeName := uniqueTagName("E2E Test Tag")
@@ -172,7 +172,7 @@ func TestE2E_Tags_TagTypes(t *testing.T) {
 
 // TestE2E_Tags_GetTagTypes tests listing tag types
 func TestE2E_Tags_GetTagTypes(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	tagTypeID, tagTypeName := createTempTagType(t, setup, "E2E List Tag", "list test", "#123456")
@@ -210,7 +210,7 @@ func TestE2E_Tags_GetTagTypes(t *testing.T) {
 
 // TestE2E_Tags_CreateAndApplyTags tests creating and applying tags to objects
 func TestE2E_Tags_CreateAndApplyTags(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	tagTypeID, tagTypeName := createTempTagType(t, setup, "Test Apply Tag", "apply test", "#AA5500")
@@ -334,7 +334,7 @@ func TestE2E_Tags_CreateAndApplyTags(t *testing.T) {
 
 // TestE2E_Tags_MultipleTagTypes tests creating multiple tag types
 func TestE2E_Tags_MultipleTagTypes(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	baseName := uniqueTagName("Multi Tag Type")
 	colors := []string{"#FF0000", "#00FF00", "#0000FF"}
@@ -408,7 +408,7 @@ func TestE2E_Tags_MultipleTagTypes(t *testing.T) {
 
 // TestE2E_Tags_ErrorHandling tests error scenarios
 func TestE2E_Tags_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_tag_type", map[string]interface{}{
 		"tag_type_id": 999999,
@@ -451,7 +451,7 @@ func TestE2E_Tags_ErrorHandling(t *testing.T) {
 
 // TestE2E_Tags_FullWorkflow tests a complete tagging workflow
 func TestE2E_Tags_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	tagTypeName := uniqueTagName("Workflow Tag")

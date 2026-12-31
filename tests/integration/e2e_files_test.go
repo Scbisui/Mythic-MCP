@@ -49,7 +49,7 @@ func decodeDownloadedFileData(t *testing.T, result map[string]interface{}) []byt
 
 // TestE2E_Files_UploadDownloadDelete tests the complete file lifecycle
 func TestE2E_Files_UploadDownloadDelete(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	testData := []byte("This is test file content from E2E tests")
 	testFilename := fmt.Sprintf("e2e-file-%d.txt", time.Now().UnixNano())
@@ -108,7 +108,7 @@ func TestE2E_Files_UploadDownloadDelete(t *testing.T) {
 
 // TestE2E_Files_GetFiles tests listing all files
 func TestE2E_Files_GetFiles(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	content := []byte(fmt.Sprintf("file listing probe %d", time.Now().UnixNano()))
@@ -151,7 +151,7 @@ func TestE2E_Files_GetFiles(t *testing.T) {
 
 // TestE2E_Files_GetDownloadedFiles tests listing downloaded files
 func TestE2E_Files_GetDownloadedFiles(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	result, err := setup.CallMCPTool("mythic_get_downloaded_files", map[string]interface{}{
@@ -178,7 +178,7 @@ func TestE2E_Files_GetDownloadedFiles(t *testing.T) {
 
 // TestE2E_Files_PreviewFile tests file preview functionality
 func TestE2E_Files_PreviewFile(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	testData := []byte("Preview test content\nLine 2\nLine 3")
 	filename := fmt.Sprintf("e2e-preview-%d.txt", time.Now().UnixNano())
@@ -211,7 +211,7 @@ func TestE2E_Files_PreviewFile(t *testing.T) {
 
 // TestE2E_Files_BulkDownload tests bulk file download
 func TestE2E_Files_BulkDownload(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	runID := time.Now().UnixNano()
 	fileUUIDs := make([]string, 0, 3)
@@ -281,7 +281,7 @@ func TestE2E_Files_BulkDownload(t *testing.T) {
 
 // TestE2E_Files_ErrorHandling tests error scenarios
 func TestE2E_Files_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_file", map[string]interface{}{
 		"file_id": "non-existent-uuid-12345",
@@ -307,7 +307,7 @@ func TestE2E_Files_ErrorHandling(t *testing.T) {
 
 // TestE2E_Files_FullWorkflow tests a complete file workflow
 func TestE2E_Files_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	testContent := []byte("Full workflow test content with multiple lines\nLine 2\nLine 3")
 	filename := fmt.Sprintf("e2e-workflow-%d.txt", time.Now().UnixNano())
@@ -367,7 +367,7 @@ func TestE2E_Files_FullWorkflow(t *testing.T) {
 
 // TestE2E_Files_MultipleUploads tests uploading multiple files
 func TestE2E_Files_MultipleUploads(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	runID := time.Now().UnixNano()
 	fileUUIDs := make([]string, 0, 5)

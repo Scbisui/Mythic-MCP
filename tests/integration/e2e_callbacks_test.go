@@ -64,7 +64,7 @@ func activeGraphEdgeIDs(edges []map[string]interface{}) map[int]bool {
 
 // TestE2E_Callbacks_GetAllCallbacks tests listing all callbacks
 func TestE2E_Callbacks_GetAllCallbacks(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	result, err := setup.CallMCPTool("mythic_get_all_callbacks", map[string]interface{}{})
@@ -80,7 +80,7 @@ func TestE2E_Callbacks_GetAllCallbacks(t *testing.T) {
 
 // TestE2E_Callbacks_GetActiveCallbacks tests listing active callbacks
 func TestE2E_Callbacks_GetActiveCallbacks(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	result, err := setup.CallMCPTool("mythic_get_active_callbacks", map[string]interface{}{})
@@ -96,7 +96,7 @@ func TestE2E_Callbacks_GetActiveCallbacks(t *testing.T) {
 
 // TestE2E_Callbacks_GetCallback tests getting specific callback
 func TestE2E_Callbacks_GetCallback(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	allCallbacks, ok := requireCallbacksOrReturn(t, setup, 1)
@@ -122,7 +122,7 @@ func TestE2E_Callbacks_GetCallback(t *testing.T) {
 // TestE2E_Callbacks_UpdateCallback tests updating callback properties and
 // restores the original description afterwards.
 func TestE2E_Callbacks_UpdateCallback(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	allCallbacks, ok := requireCallbacksOrReturn(t, setup, 1)
 	if !ok {
@@ -186,7 +186,7 @@ func TestE2E_Callbacks_UpdateCallback(t *testing.T) {
 
 // TestE2E_Callbacks_GetLoadedCommands tests getting loaded commands
 func TestE2E_Callbacks_GetLoadedCommands(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb := selectSeededCallback(t, setup)
@@ -217,7 +217,7 @@ func TestE2E_Callbacks_GetLoadedCommands(t *testing.T) {
 
 // TestE2E_Callbacks_ExportImportConfig tests callback config export
 func TestE2E_Callbacks_ExportImportConfig(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	allCallbacks, ok := requireCallbacksOrReturn(t, setup, 1)
 	if !ok {
@@ -253,7 +253,7 @@ func TestE2E_Callbacks_ExportImportConfig(t *testing.T) {
 
 // TestE2E_Callbacks_GetCallbackTokens tests getting callback tokens
 func TestE2E_Callbacks_GetCallbackTokens(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	allCallbacks, ok := requireCallbacksOrReturn(t, setup, 1)
@@ -279,7 +279,7 @@ func TestE2E_Callbacks_GetCallbackTokens(t *testing.T) {
 
 // TestE2E_Callbacks_GraphEdges tests P2P callback graph management
 func TestE2E_Callbacks_GraphEdges(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cbs, ok := requireActiveCallbacksOrReturn(t, setup, 2)
@@ -357,7 +357,7 @@ func TestE2E_Callbacks_GraphEdges(t *testing.T) {
 
 // TestE2E_Callbacks_ErrorHandling tests error scenarios
 func TestE2E_Callbacks_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_callback", map[string]interface{}{
 		"callback_id": 999999,
@@ -383,7 +383,7 @@ func TestE2E_Callbacks_ErrorHandling(t *testing.T) {
 
 // TestE2E_Callbacks_FullWorkflow tests complete callback workflow
 func TestE2E_Callbacks_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	allResult, err := setup.CallMCPTool("mythic_get_all_callbacks", map[string]interface{}{})

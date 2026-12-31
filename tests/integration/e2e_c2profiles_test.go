@@ -100,7 +100,7 @@ func cleanupHostedFileURL(t *testing.T, setup *MCPTestSetup, hostURL string) {
 
 // TestE2E_C2Profiles_GetC2Profiles tests listing all C2 profiles
 func TestE2E_C2Profiles_GetC2Profiles(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	result, err := setup.CallMCPTool("mythic_get_c2_profiles", map[string]interface{}{})
 	require.NoError(t, err)
@@ -128,7 +128,7 @@ func TestE2E_C2Profiles_GetC2Profiles(t *testing.T) {
 
 // TestE2E_C2Profiles_GetC2Profile tests getting specific C2 profile
 func TestE2E_C2Profiles_GetC2Profile(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	profile := pickC2Profile(c2ProfilesList(t, setup), "http")
 
 	result, err := setup.CallMCPTool("mythic_get_c2_profile", map[string]interface{}{
@@ -151,7 +151,7 @@ func TestE2E_C2Profiles_GetC2Profile(t *testing.T) {
 
 // TestE2E_C2Profiles_CreateC2Instance tests creating a C2 instance
 func TestE2E_C2Profiles_CreateC2Instance(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	profile := pickC2Profile(c2ProfilesList(t, setup), "http")
 
 	instanceName := fmt.Sprintf("e2e-c2-create-%d", time.Now().UnixNano())
@@ -189,7 +189,7 @@ func TestE2E_C2Profiles_CreateC2Instance(t *testing.T) {
 
 // TestE2E_C2Profiles_ImportC2Instance tests importing C2 instance config
 func TestE2E_C2Profiles_ImportC2Instance(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	profile := pickC2Profile(c2ProfilesList(t, setup), "http")
 
 	instanceName := fmt.Sprintf("e2e-c2-import-%d", time.Now().UnixNano())
@@ -226,7 +226,7 @@ func TestE2E_C2Profiles_ImportC2Instance(t *testing.T) {
 
 // TestE2E_C2Profiles_C2HostFile tests hosting a file on C2 profile
 func TestE2E_C2Profiles_C2HostFile(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	profile := pickC2Profile(c2ProfilesList(t, setup), "http")
 	require.True(t, profile.Running, "http C2 profile must be running to host a file")
 
@@ -282,7 +282,7 @@ func TestE2E_C2Profiles_C2HostFile(t *testing.T) {
 
 // TestE2E_C2Profiles_C2SampleMessage tests getting sample message from C2
 func TestE2E_C2Profiles_C2SampleMessage(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	profile := pickC2Profile(c2ProfilesList(t, setup), "http")
 
 	result, err := setup.CallMCPTool("mythic_c2_sample_message", map[string]interface{}{
@@ -310,7 +310,7 @@ func TestE2E_C2Profiles_C2SampleMessage(t *testing.T) {
 
 // TestE2E_C2Profiles_C2GetIOC tests getting IOCs from C2 profile
 func TestE2E_C2Profiles_C2GetIOC(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	profile := pickC2Profile(c2ProfilesList(t, setup), "http")
 
 	result, err := setup.CallMCPTool("mythic_c2_get_ioc", map[string]interface{}{
@@ -330,7 +330,7 @@ func TestE2E_C2Profiles_C2GetIOC(t *testing.T) {
 
 // TestE2E_C2Profiles_ErrorHandling tests error scenarios
 func TestE2E_C2Profiles_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_c2_profile", map[string]interface{}{
 		"profile_id": 999999,
@@ -341,7 +341,7 @@ func TestE2E_C2Profiles_ErrorHandling(t *testing.T) {
 
 // TestE2E_C2Profiles_FullWorkflow tests complete C2 profile workflow
 func TestE2E_C2Profiles_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	allResult, err := setup.CallMCPTool("mythic_get_c2_profiles", map[string]interface{}{})
 	require.NoError(t, err)

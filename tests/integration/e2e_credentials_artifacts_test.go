@@ -37,7 +37,7 @@ func artifactEvidenceFields(m map[string]interface{}) []any {
 
 // TestE2E_Credentials_CreateAndManage tests credential lifecycle
 func TestE2E_Credentials_CreateAndManage(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	account := fmt.Sprintf("test-user-%d", time.Now().UnixNano())
 	comment := "E2E test credential"
@@ -122,7 +122,7 @@ func TestE2E_Credentials_CreateAndManage(t *testing.T) {
 
 // TestE2E_Credentials_GetCredentials tests listing credentials
 func TestE2E_Credentials_GetCredentials(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	account := fmt.Sprintf("list-user-%d", time.Now().UnixNano())
 
@@ -177,7 +177,7 @@ func TestE2E_Credentials_GetCredentials(t *testing.T) {
 
 // TestE2E_Artifacts_CreateAndManage tests artifact lifecycle
 func TestE2E_Artifacts_CreateAndManage(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	artifactText := fmt.Sprintf("C:\\Windows\\System32\\e2e-test-%d.exe", time.Now().UnixNano())
 
@@ -248,7 +248,7 @@ func TestE2E_Artifacts_CreateAndManage(t *testing.T) {
 
 // TestE2E_Artifacts_GetArtifacts tests listing artifacts
 func TestE2E_Artifacts_GetArtifacts(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	artifactText := fmt.Sprintf("e2e-list-artifact-%d", time.Now().UnixNano())
 
@@ -299,7 +299,7 @@ func TestE2E_Artifacts_GetArtifacts(t *testing.T) {
 
 // TestE2E_Artifacts_GetByHost tests filtering by host
 func TestE2E_Artifacts_GetByHost(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	hostStr := fmt.Sprintf("e2e-filter-host-%d", time.Now().UnixNano())
 	artifactText := fmt.Sprintf("e2e-host-artifact-%d", time.Now().UnixNano())
@@ -351,7 +351,7 @@ func TestE2E_Artifacts_GetByHost(t *testing.T) {
 
 // TestE2E_Artifacts_GetByType tests filtering by artifact type
 func TestE2E_Artifacts_GetByType(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	baseArtifact := fmt.Sprintf("E2EBaseType%d", time.Now().UnixNano())
 	artifactText := fmt.Sprintf("e2e-type-artifact-%d", time.Now().UnixNano())
@@ -404,7 +404,7 @@ func TestE2E_Artifacts_GetByType(t *testing.T) {
 
 // TestE2E_CredentialsArtifacts_ErrorHandling tests error scenarios
 func TestE2E_CredentialsArtifacts_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_credential", map[string]interface{}{
 		"credential_id": 999999,
@@ -453,7 +453,7 @@ func TestE2E_CredentialsArtifacts_ErrorHandling(t *testing.T) {
 
 // TestE2E_CredentialsArtifacts_FullWorkflow tests complete workflow
 func TestE2E_CredentialsArtifacts_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	account := fmt.Sprintf("workflow-user-%d", time.Now().UnixNano())
 	artifactText := fmt.Sprintf("C:\\Temp\\e2e-workflow-%d.exe", time.Now().UnixNano())

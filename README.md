@@ -183,6 +183,8 @@ go test -v -tags=integration,e2e ./tests/integration/... -run 'TestE2E_' -timeou
 Password mode is required to exercise the real username/password
 `mythic_login`, `mythic_logout`, `mythic_refresh_token`, and
 invalid-credential flows; token mode asserts their explicit rejection instead.
+Non-auth E2E tests share one authenticated MCP session per test process to
+avoid repeated logins; auth tests still use isolated sessions.
 
 ---
 

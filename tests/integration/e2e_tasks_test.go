@@ -121,7 +121,7 @@ func createTaskLinkedArtifact(t *testing.T, setup *MCPTestSetup, taskDisplayID i
 
 // TestE2E_Tasks_IssueTask tests issuing a task to a callback
 func TestE2E_Tasks_IssueTask(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb := selectSeededCallback(t, setup)
@@ -175,7 +175,7 @@ func TestE2E_Tasks_IssueTask(t *testing.T) {
 
 // TestE2E_Tasks_GetTask tests getting task details
 func TestE2E_Tasks_GetTask(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := selectCallbackWithTasks(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -197,7 +197,7 @@ func TestE2E_Tasks_GetTask(t *testing.T) {
 
 // TestE2E_Tasks_GetCallbackTasks tests listing tasks for a callback
 func TestE2E_Tasks_GetCallbackTasks(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := ensureSuccessfulTask(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -222,7 +222,7 @@ func TestE2E_Tasks_GetCallbackTasks(t *testing.T) {
 
 // TestE2E_Tasks_GetTasksByStatus tests filtering tasks by status
 func TestE2E_Tasks_GetTasksByStatus(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, _ := ensureSuccessfulTask(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -249,7 +249,7 @@ func TestE2E_Tasks_GetTasksByStatus(t *testing.T) {
 
 // TestE2E_Tasks_GetTaskOutput tests getting task output/responses
 func TestE2E_Tasks_GetTaskOutput(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := selectCallbackWithResponses(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -274,7 +274,7 @@ func TestE2E_Tasks_GetTaskOutput(t *testing.T) {
 // TestE2E_Tasks_UpdateTask tests updating task properties and restores the
 // original comment afterwards.
 func TestE2E_Tasks_UpdateTask(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := selectCallbackWithTasks(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -338,7 +338,7 @@ func TestE2E_Tasks_UpdateTask(t *testing.T) {
 
 // TestE2E_Tasks_GetTaskArtifacts tests getting task artifacts
 func TestE2E_Tasks_GetTaskArtifacts(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := selectCallbackWithTasks(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -370,7 +370,7 @@ func TestE2E_Tasks_GetTaskArtifacts(t *testing.T) {
 
 // TestE2E_Responses_GetTaskResponses tests getting responses for a task
 func TestE2E_Responses_GetTaskResponses(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := selectCallbackWithResponses(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -395,7 +395,7 @@ func TestE2E_Responses_GetTaskResponses(t *testing.T) {
 
 // TestE2E_Responses_GetCallbackResponses tests getting responses for a callback
 func TestE2E_Responses_GetCallbackResponses(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := selectCallbackWithResponses(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -419,7 +419,7 @@ func TestE2E_Responses_GetCallbackResponses(t *testing.T) {
 
 // TestE2E_Responses_GetLatestResponses tests getting latest responses
 func TestE2E_Responses_GetLatestResponses(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
 		return
@@ -445,7 +445,7 @@ func TestE2E_Responses_GetLatestResponses(t *testing.T) {
 
 // TestE2E_Responses_SearchResponses tests searching response text
 func TestE2E_Responses_SearchResponses(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
 		return
@@ -501,7 +501,7 @@ func TestE2E_Responses_SearchResponses(t *testing.T) {
 
 // TestE2E_Tasks_ErrorHandling tests error scenarios
 func TestE2E_Tasks_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_task", map[string]interface{}{
 		"task_id": 999999,
@@ -530,7 +530,7 @@ func TestE2E_Tasks_ErrorHandling(t *testing.T) {
 
 // TestE2E_Tasks_FullWorkflow tests complete task workflow
 func TestE2E_Tasks_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := ensureSuccessfulTask(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -607,7 +607,7 @@ func TestE2E_Tasks_FullWorkflow(t *testing.T) {
 
 // TestE2E_Tasks_WaitForTask tests waiting for task completion
 func TestE2E_Tasks_WaitForTask(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, task := ensureSuccessfulTask(t, setup)
 	requireCallbackInOperation(t, cb, operationID)

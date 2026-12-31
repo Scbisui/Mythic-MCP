@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -146,7 +147,37 @@ func (t *testTransport) Close() error {
 	return t.conn.Close()
 }
 
-// SetupE2ETest creates complete E2E test environment.
+var (
+	sharedE2ESetupMu sync.Mutex
+	sharedE2ESetup   *MCPTestSetup
+)
+
+// SetupSharedE2ETest returns a process-wide MCP session shared by E2E tests
+// that do not mutate authentication state. It avoids a password-mode Login per
+// test while preserving isolated sessions for auth/login/logout/refresh tests.
+// Tests using this helper must not call mythic_login, mythic_logout, or
+// mythic_refresh_token and must not run in parallel.
+func SetupSharedE2ETest(t *testing.T) *MCPTestSetup {
+	t.Helper()
+
+	sharedE2ESetupMu.Lock()
+	defer sharedE2ESetupMu.Unlock()
+	if sharedE2ESetup == nil {
+		sharedE2ESetup = setupE2ETest(t, false)
+	}
+	return sharedE2ESetup
+}
+
+func cleanupSharedE2ESetup() {
+	sharedE2ESetupMu.Lock()
+	defer sharedE2ESetupMu.Unlock()
+	if sharedE2ESetup != nil {
+		sharedE2ESetup.Cleanup()
+		sharedE2ESetup = nil
+	}
+}
+
+// SetupE2ETest creates an isolated complete E2E test environment.
 //
 // Authentication mode is selected by environment:
 //   - MYTHIC_API_TOKEN set (trimmed, non-empty): token-only mode; no
@@ -160,6 +191,11 @@ func (t *testTransport) Close() error {
 // switch operations and ignore rows from other accessible operations; the MCP
 // server does not enforce or filter operations locally.
 func SetupE2ETest(t *testing.T) *MCPTestSetup {
+	t.Helper()
+	return setupE2ETest(t, true)
+}
+
+func setupE2ETest(t *testing.T, registerCleanup bool) *MCPTestSetup {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -248,7 +284,7 @@ func SetupE2ETest(t *testing.T) *MCPTestSetup {
 	require.NotZero(t, me.CurrentOperation.ID,
 		"Current Mythic operation for %s must have a positive ID", identity)
 
-	setup := newMCPTestSetup(t, ctx, cancel, cfg)
+	setup := newMCPTestSetupWithCleanup(t, ctx, cancel, cfg, registerCleanup)
 	setup.MythicClient = mythicClient
 	setup.AuthMode = authMode
 	setup.AuthenticatedUsername = me.Username
@@ -283,6 +319,11 @@ func SetupTokenOnlyMCPServer(t *testing.T, token string) *MCPTestSetup {
 
 func newMCPTestSetup(t *testing.T, ctx context.Context, cancel context.CancelFunc, cfg *config.Config) *MCPTestSetup {
 	t.Helper()
+	return newMCPTestSetupWithCleanup(t, ctx, cancel, cfg, true)
+}
+
+func newMCPTestSetupWithCleanup(t *testing.T, ctx context.Context, cancel context.CancelFunc, cfg *config.Config, registerCleanup bool) *MCPTestSetup {
+	t.Helper()
 
 	// Create MCP server
 	mcpServer, err := server.NewServer(cfg)
@@ -313,8 +354,11 @@ func newMCPTestSetup(t *testing.T, ctx context.Context, cancel context.CancelFun
 		setup.AuthMode = e2eAuthModePassword
 	}
 
-	// Register cleanup
-	t.Cleanup(setup.Cleanup)
+	// Register cleanup for isolated sessions; shared sessions are cleaned up
+	// by TestMain after the full package run.
+	if registerCleanup {
+		t.Cleanup(setup.Cleanup)
+	}
 
 	// Perform MCP initialization handshake
 	if err := setup.initializeMCPSession(); err != nil {

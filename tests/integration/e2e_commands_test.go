@@ -25,7 +25,7 @@ func commandWithParamsFields(t *testing.T, meta map[string]interface{}) (map[str
 
 // TestE2E_Commands_GetCommands tests listing all commands
 func TestE2E_Commands_GetCommands(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	result, err := setup.CallMCPTool("mythic_get_commands", map[string]interface{}{})
 	require.NoError(t, err)
@@ -45,7 +45,7 @@ func TestE2E_Commands_GetCommands(t *testing.T) {
 
 // TestE2E_Commands_GetCommandParameters tests listing all command parameters
 func TestE2E_Commands_GetCommandParameters(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	result, err := setup.CallMCPTool("mythic_get_command_parameters", map[string]interface{}{})
 	require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestE2E_Commands_GetCommandParameters(t *testing.T) {
 
 // TestE2E_Commands_GetCommandWithParameters tests getting command with parameters
 func TestE2E_Commands_GetCommandWithParameters(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	commands, err := setup.MythicClient.GetCommands(setup.Ctx)
 	require.NoError(t, err)
@@ -93,7 +93,7 @@ func TestE2E_Commands_GetCommandWithParameters(t *testing.T) {
 
 // TestE2E_Commands_GetLoadedCommandsForCallback tests getting loaded commands
 func TestE2E_Commands_GetLoadedCommandsForCallback(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	cb := selectSeededCallback(t, setup)
 	require.NotNil(t, cb)
@@ -122,7 +122,7 @@ func TestE2E_Commands_GetLoadedCommandsForCallback(t *testing.T) {
 
 // TestE2E_Commands_ErrorHandling tests error scenarios
 func TestE2E_Commands_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_command_with_parameters", map[string]interface{}{
 		"payload_type_id": 999999,
@@ -138,7 +138,7 @@ func TestE2E_Commands_ErrorHandling(t *testing.T) {
 
 // TestE2E_Commands_FullWorkflow tests complete command workflow
 func TestE2E_Commands_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	allCommandsResult, err := setup.CallMCPTool("mythic_get_commands", map[string]interface{}{})
 	require.NoError(t, err)
@@ -175,7 +175,7 @@ func TestE2E_Commands_FullWorkflow(t *testing.T) {
 
 // TestE2E_Commands_CommandDetails tests detailed command information via MCP tools
 func TestE2E_Commands_CommandDetails(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	commands, err := setup.MythicClient.GetCommands(setup.Ctx)
 	require.NoError(t, err)

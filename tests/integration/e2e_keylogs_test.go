@@ -40,7 +40,7 @@ func findCallbackWithKeylogs(t *testing.T, setup *MCPTestSetup) (*types.Callback
 
 // TestE2E_Keylogs_GetKeylogs tests listing keylogs
 func TestE2E_Keylogs_GetKeylogs(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	result, err := setup.CallMCPTool("mythic_get_keylogs", map[string]interface{}{})
@@ -71,7 +71,7 @@ func TestE2E_Keylogs_GetKeylogs(t *testing.T) {
 
 // TestE2E_Keylogs_GetKeylogsByCallback tests listing keylogs by callback
 func TestE2E_Keylogs_GetKeylogsByCallback(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, _ := findCallbackWithKeylogs(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -103,7 +103,7 @@ func TestE2E_Keylogs_GetKeylogsByCallback(t *testing.T) {
 
 // TestE2E_Keylogs_ErrorHandling tests error scenarios
 func TestE2E_Keylogs_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_keylogs_by_callback", map[string]interface{}{
 		"callback_id": 999999,
@@ -113,7 +113,7 @@ func TestE2E_Keylogs_ErrorHandling(t *testing.T) {
 
 // TestE2E_Keylogs_FullWorkflow tests complete keylog workflow
 func TestE2E_Keylogs_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	allKeylogsResult, err := setup.CallMCPTool("mythic_get_keylogs", map[string]interface{}{})
@@ -154,7 +154,7 @@ func TestE2E_Keylogs_FullWorkflow(t *testing.T) {
 
 // TestE2E_Keylogs_KeylogDetails tests detailed keylog information via MCP tools
 func TestE2E_Keylogs_KeylogDetails(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, _ := findCallbackWithKeylogs(t, setup)
 	requireCallbackInOperation(t, cb, operationID)

@@ -57,7 +57,7 @@ func screenshotCapabilityEvidence(t *testing.T, tool string, cbDisplayID int, ca
 
 // TestE2E_Screenshots_GetScreenshots tests listing screenshots for a callback
 func TestE2E_Screenshots_GetScreenshots(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb, ok := requireActiveCallbacksOrReturn(t, setup, 1)
@@ -99,7 +99,7 @@ func TestE2E_Screenshots_GetScreenshots(t *testing.T) {
 
 // TestE2E_Screenshots_GetScreenshotByID tests getting a specific screenshot
 func TestE2E_Screenshots_GetScreenshotByID(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb, hasScreenshot := selectCallbackWithScreenshots(t, setup)
@@ -138,7 +138,7 @@ func TestE2E_Screenshots_GetScreenshotByID(t *testing.T) {
 
 // TestE2E_Screenshots_GetScreenshotTimeline tests getting screenshots in time range
 func TestE2E_Screenshots_GetScreenshotTimeline(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb, _ := selectCallbackWithScreenshots(t, setup)
@@ -204,7 +204,7 @@ func assertScreenshotBinaryResult(t *testing.T, tool string, meta map[string]int
 
 // TestE2E_Screenshots_GetScreenshotThumbnail tests downloading thumbnail
 func TestE2E_Screenshots_GetScreenshotThumbnail(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb, hasScreenshot := selectCallbackWithScreenshots(t, setup)
@@ -236,7 +236,7 @@ func TestE2E_Screenshots_GetScreenshotThumbnail(t *testing.T) {
 
 // TestE2E_Screenshots_DownloadScreenshot tests downloading full screenshot
 func TestE2E_Screenshots_DownloadScreenshot(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb, hasScreenshot := selectCallbackWithScreenshots(t, setup)
@@ -270,7 +270,7 @@ func TestE2E_Screenshots_DownloadScreenshot(t *testing.T) {
 // against a disposable non-screenshot file and invalid IDs without touching
 // real seed screenshots.
 func TestE2E_Screenshots_DeleteScreenshot(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb := selectSeededCallback(t, setup)
@@ -312,7 +312,7 @@ func TestE2E_Screenshots_DeleteScreenshot(t *testing.T) {
 
 // TestE2E_Screenshots_ErrorHandling tests error scenarios
 func TestE2E_Screenshots_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_screenshots", map[string]interface{}{
 		"callback_id": 999999,
@@ -338,7 +338,7 @@ func TestE2E_Screenshots_ErrorHandling(t *testing.T) {
 
 // TestE2E_Screenshots_FullWorkflow tests complete screenshot workflow
 func TestE2E_Screenshots_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb := selectSeededCallback(t, setup)
@@ -423,7 +423,7 @@ func TestE2E_Screenshots_FullWorkflow(t *testing.T) {
 
 // TestE2E_Screenshots_ScreenshotDetails tests detailed screenshot information via MCP tools
 func TestE2E_Screenshots_ScreenshotDetails(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	cb, _ := selectCallbackWithScreenshots(t, setup)

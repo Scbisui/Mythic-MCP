@@ -12,7 +12,7 @@ import (
 
 // TestE2E_Attack_GetAttackTechniques tests listing all MITRE ATT&CK techniques
 func TestE2E_Attack_GetAttackTechniques(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	result, err := setup.CallMCPTool("mythic_get_attack_techniques", map[string]interface{}{})
 	require.NoError(t, err)
@@ -35,7 +35,7 @@ func TestE2E_Attack_GetAttackTechniques(t *testing.T) {
 
 // TestE2E_Attack_GetAttackTechniqueByID tests getting specific technique by ID
 func TestE2E_Attack_GetAttackTechniqueByID(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	techniques, err := setup.MythicClient.GetAttackTechniques(setup.Ctx)
 	require.NoError(t, err)
@@ -60,7 +60,7 @@ func TestE2E_Attack_GetAttackTechniqueByID(t *testing.T) {
 
 // TestE2E_Attack_GetAttackTechniqueByTNum tests getting technique by T-number
 func TestE2E_Attack_GetAttackTechniqueByTNum(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	techniques, err := setup.MythicClient.GetAttackTechniques(setup.Ctx)
 	require.NoError(t, err)
@@ -84,7 +84,7 @@ func TestE2E_Attack_GetAttackTechniqueByTNum(t *testing.T) {
 
 // TestE2E_Attack_GetAttackByTask tests getting techniques used by a task
 func TestE2E_Attack_GetAttackByTask(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	cb, task := selectCallbackWithTasks(t, setup)
 	require.NotNil(t, cb)
@@ -138,7 +138,7 @@ func TestE2E_Attack_GetAttackByTask(t *testing.T) {
 
 // TestE2E_Attack_GetAttackByCommand tests getting techniques for a command
 func TestE2E_Attack_GetAttackByCommand(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	const q = `query FirstAttackCommand {
 		attackcommand(limit: 1) {
@@ -177,7 +177,7 @@ func TestE2E_Attack_GetAttackByCommand(t *testing.T) {
 
 // TestE2E_Attack_ErrorHandling tests error scenarios
 func TestE2E_Attack_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_attack_technique_by_id", map[string]interface{}{
 		"attack_id": 999999,
@@ -214,7 +214,7 @@ func TestE2E_Attack_ErrorHandling(t *testing.T) {
 
 // TestE2E_Attack_FullWorkflow tests complete MITRE ATT&CK workflow
 func TestE2E_Attack_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	allResult, err := setup.CallMCPTool("mythic_get_attack_techniques", map[string]interface{}{})
 	require.NoError(t, err)
@@ -251,7 +251,7 @@ func TestE2E_Attack_FullWorkflow(t *testing.T) {
 
 // TestE2E_Attack_TechniqueDetails tests detailed technique information via MCP tools
 func TestE2E_Attack_TechniqueDetails(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	techniques, err := setup.MythicClient.GetAttackTechniques(setup.Ctx)
 	require.NoError(t, err)

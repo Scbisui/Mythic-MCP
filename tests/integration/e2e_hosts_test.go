@@ -46,7 +46,7 @@ func hostEvidenceFields(h map[string]interface{}) []any {
 
 // TestE2E_Hosts_GetHosts tests listing all hosts in an operation
 func TestE2E_Hosts_GetHosts(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
@@ -69,7 +69,7 @@ func TestE2E_Hosts_GetHosts(t *testing.T) {
 
 // TestE2E_Hosts_GetHostByID tests getting a specific host by ID
 func TestE2E_Hosts_GetHostByID(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
@@ -90,7 +90,7 @@ func TestE2E_Hosts_GetHostByID(t *testing.T) {
 
 // TestE2E_Hosts_GetHostByHostname tests getting a host by hostname
 func TestE2E_Hosts_GetHostByHostname(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
@@ -114,7 +114,7 @@ func TestE2E_Hosts_GetHostByHostname(t *testing.T) {
 
 // TestE2E_Hosts_GetHostNetworkMap tests getting network map for operation
 func TestE2E_Hosts_GetHostNetworkMap(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
@@ -147,7 +147,7 @@ func TestE2E_Hosts_GetHostNetworkMap(t *testing.T) {
 
 // TestE2E_Hosts_GetCallbacksForHost tests listing callbacks on a host
 func TestE2E_Hosts_GetCallbacksForHost(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
@@ -179,7 +179,7 @@ func TestE2E_Hosts_GetCallbacksForHost(t *testing.T) {
 
 // TestE2E_Hosts_ErrorHandling tests error scenarios
 func TestE2E_Hosts_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_host_by_id", map[string]interface{}{
 		"host_id": 999999,
@@ -199,7 +199,7 @@ func TestE2E_Hosts_ErrorHandling(t *testing.T) {
 
 // TestE2E_Hosts_FullWorkflow tests complete host workflow
 func TestE2E_Hosts_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
@@ -263,7 +263,7 @@ func TestE2E_Hosts_FullWorkflow(t *testing.T) {
 
 // TestE2E_Hosts_HostDetails tests detailed host information via MCP tools
 func TestE2E_Hosts_HostDetails(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {

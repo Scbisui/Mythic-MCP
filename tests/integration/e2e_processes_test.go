@@ -108,7 +108,7 @@ func requireProcessTreeInOperation(t *testing.T, tool string, items []interface{
 
 // TestE2E_Processes_GetProcesses tests listing all processes
 func TestE2E_Processes_GetProcesses(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	result, err := setup.CallMCPTool("mythic_get_processes", map[string]interface{}{})
@@ -125,7 +125,7 @@ func TestE2E_Processes_GetProcesses(t *testing.T) {
 
 // TestE2E_Processes_GetProcessesByCallback tests listing processes by callback
 func TestE2E_Processes_GetProcessesByCallback(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, sdkCount := ensureCallbackProcesses(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -148,7 +148,7 @@ func TestE2E_Processes_GetProcessesByCallback(t *testing.T) {
 
 // TestE2E_Processes_GetProcessTree tests getting process tree
 func TestE2E_Processes_GetProcessTree(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, sdkCount := ensureCallbackProcesses(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -182,7 +182,7 @@ func TestE2E_Processes_GetProcessTree(t *testing.T) {
 
 // TestE2E_Processes_GetProcessesByHost tests listing processes by host
 func TestE2E_Processes_GetProcessesByHost(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
@@ -223,7 +223,7 @@ func TestE2E_Processes_GetProcessesByHost(t *testing.T) {
 
 // TestE2E_Processes_ErrorHandling tests error scenarios
 func TestE2E_Processes_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_processes_by_callback", map[string]interface{}{
 		"callback_id": 999999,
@@ -243,7 +243,7 @@ func TestE2E_Processes_ErrorHandling(t *testing.T) {
 
 // TestE2E_Processes_FullWorkflow tests complete process workflow
 func TestE2E_Processes_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, _ := ensureCallbackProcesses(t, setup)
 	requireCallbackInOperation(t, cb, operationID)
@@ -286,7 +286,7 @@ func TestE2E_Processes_FullWorkflow(t *testing.T) {
 
 // TestE2E_Processes_ProcessDetails tests detailed process information via MCP tools
 func TestE2E_Processes_ProcessDetails(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 	cb, _ := ensureCallbackProcesses(t, setup)
 	requireCallbackInOperation(t, cb, operationID)

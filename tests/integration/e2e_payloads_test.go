@@ -47,7 +47,7 @@ func stringItems(items []interface{}) []string {
 
 // TestE2E_Payloads_GetPayloads tests listing all payloads
 func TestE2E_Payloads_GetPayloads(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	seeded, ok := requireSeededPayloadOrReturn(t, setup)
@@ -79,7 +79,7 @@ func TestE2E_Payloads_GetPayloads(t *testing.T) {
 
 // TestE2E_Payloads_GetPayload tests getting specific payload
 func TestE2E_Payloads_GetPayload(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	seeded, ok := requireSeededPayloadOrReturn(t, setup)
@@ -100,7 +100,7 @@ func TestE2E_Payloads_GetPayload(t *testing.T) {
 
 // TestE2E_Payloads_GetPayloadTypes tests listing payload types
 func TestE2E_Payloads_GetPayloadTypes(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	result, err := setup.CallMCPTool("mythic_get_payload_types", map[string]interface{}{})
 	require.NoError(t, err)
@@ -133,7 +133,7 @@ func TestE2E_Payloads_GetPayloadTypes(t *testing.T) {
 
 // TestE2E_Payloads_CreatePayload tests creating a payload
 func TestE2E_Payloads_CreatePayload(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)
 
 	payloadUUID, createMeta := createTestPayloadWithCleanup(t, setup, fmt.Sprintf("E2E create payload %d", time.Now().UnixNano()))
@@ -176,7 +176,7 @@ func TestE2E_Payloads_CreatePayload(t *testing.T) {
 // TestE2E_Payloads_UpdatePayload tests updating payload properties and restores
 // the original description afterwards.
 func TestE2E_Payloads_UpdatePayload(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	seeded, ok := requireSeededPayloadOrReturn(t, setup)
 	if !ok {
@@ -237,7 +237,7 @@ func TestE2E_Payloads_UpdatePayload(t *testing.T) {
 
 // TestE2E_Payloads_GetPayloadCommands tests getting payload commands
 func TestE2E_Payloads_GetPayloadCommands(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	seeded, ok := requireSeededPayloadOrReturn(t, setup)
 	if !ok {
@@ -265,7 +265,7 @@ func TestE2E_Payloads_GetPayloadCommands(t *testing.T) {
 
 // TestE2E_Payloads_ExportPayloadConfig tests exporting payload config
 func TestE2E_Payloads_ExportPayloadConfig(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	seeded, ok := requireSeededPayloadOrReturn(t, setup)
 	if !ok {
@@ -298,7 +298,7 @@ func TestE2E_Payloads_ExportPayloadConfig(t *testing.T) {
 
 // TestE2E_Payloads_GetPayloadOnHost tests listing payloads on hosts
 func TestE2E_Payloads_GetPayloadOnHost(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	operationID, ok := requireCurrentOperationIDOrReturn(t, setup)
 	if !ok {
@@ -335,7 +335,7 @@ func TestE2E_Payloads_GetPayloadOnHost(t *testing.T) {
 
 // TestE2E_Payloads_DownloadPayload tests downloading a payload
 func TestE2E_Payloads_DownloadPayload(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	seeded, ok := requireSeededPayloadOrReturn(t, setup)
 	if !ok {
@@ -363,7 +363,7 @@ func TestE2E_Payloads_DownloadPayload(t *testing.T) {
 
 // TestE2E_Payloads_RebuildPayload tests rebuilding a payload
 func TestE2E_Payloads_RebuildPayload(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	seeded, ok := requireSeededPayloadOrReturn(t, setup)
 	if !ok {
@@ -411,7 +411,7 @@ func TestE2E_Payloads_RebuildPayload(t *testing.T) {
 
 // TestE2E_Payloads_WaitForPayload tests waiting for payload build
 func TestE2E_Payloads_WaitForPayload(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	seeded, ok := requireSeededPayloadOrReturn(t, setup)
 	if !ok {
@@ -433,7 +433,7 @@ func TestE2E_Payloads_WaitForPayload(t *testing.T) {
 
 // TestE2E_Payloads_DeletePayload tests deleting a payload
 func TestE2E_Payloads_DeletePayload(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	payloadUUID, _ := createTestPayloadWithCleanup(t, setup, fmt.Sprintf("E2E delete payload %d", time.Now().UnixNano()))
 	waitForPayloadSuccess(t, setup, payloadUUID, 120)
@@ -459,7 +459,7 @@ func TestE2E_Payloads_DeletePayload(t *testing.T) {
 
 // TestE2E_Payloads_ErrorHandling tests error scenarios
 func TestE2E_Payloads_ErrorHandling(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	_, err := setup.CallMCPTool("mythic_get_payload", map[string]interface{}{
 		"payload_uuid": "non-existent-uuid",
@@ -485,7 +485,7 @@ func TestE2E_Payloads_ErrorHandling(t *testing.T) {
 
 // TestE2E_Payloads_FullWorkflow tests complete payload workflow
 func TestE2E_Payloads_FullWorkflow(t *testing.T) {
-	setup := SetupE2ETest(t)
+	setup := SetupSharedE2ETest(t)
 
 	typesResult, err := setup.CallMCPTool("mythic_get_payload_types", map[string]interface{}{})
 	require.NoError(t, err)
