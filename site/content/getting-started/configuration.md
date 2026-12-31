@@ -46,7 +46,9 @@ All configuration is via **environment variables**. No config files needed.
     `MYTHIC_API_TOKEN` (no username/password needed); password mode remains
     required for the real login/logout/refresh test flows. For password mode,
     set `MYTHIC_USERNAME`/`MYTHIC_PASSWORD` or call `mythic_login`; Mythic
-    platform permissions govern operation access.
+    platform permissions govern operation access. Non-auth E2E tests share one
+    authenticated MCP session per test process to avoid repeated logins; auth
+    tests use isolated sessions.
 
 Recommended production configuration:
 

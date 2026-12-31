@@ -36,11 +36,13 @@ Tool failures are returned as MCP error results (`isError: true`) with an explan
 | Authentication failed | `authentication failed — invalid credentials, expired/legacy v3 API token, or server unreachable` | Bad credentials/token, legacy v3 token, or connectivity/TLS issue |
 | Missing scope | `... missing_scope ... — the API token is missing a required Mythic 4 scope; recreate it with the needed scopes` | Token lacks scope; operator must issue a new token with needed scope and restart server |
 | Permission denied / operation | `permission denied: ...`, `missing_scope`, or Mythic operation/ownership error | Authorization enforced by Mythic platform permissions/scopes; stop and report, never probe or bypass |
-| Not found | `GetCallbackByID: callback with display_id 7 not found: not found` | Wrong ID type, stale item, or item not accessible to the session |
+| Not found | `GetCallbackByID: callback with display_id 7 not found: not found` or `UpdateCredential: Failed to get credential: not found` | Wrong ID type, stale/item deleted, missing target for an update/delete/export action, or item not accessible to the session |
 | Invalid input | `IssueTask: command is required: invalid input` | Missing/malformed arguments; fix and retry only if safe |
 | Timeout | `WaitForTaskComplete: task 5 did not complete within 60 seconds: request timeout` | Task still running or unreachable; poll task state, don't assume failure |
 | Task failed | `WaitForTaskComplete: task 5 failed: <stderr>: task failed` | Task reached error status; inspect task/output |
 | Generic | `Mythic operation failed: ...` | Unclassified upstream error; inspect detail |
+
+Missing-target errors from Mythic GraphQL actions (for example updating a missing callback or credential, exporting a missing callback config, or deleting a missing tag type) are classified as Not found when Mythic reports that the target row is absent.
 
 ## IDs
 
