@@ -89,6 +89,8 @@ extra:
 
 extra_css:
   - stylesheets/extra.css
+extra_javascript:
+  - javascripts/header-badges.js
 
 docs_dir: site/content
 

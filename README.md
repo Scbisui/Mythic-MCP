@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="site/assets/mythic-mcp-logo.svg" width="120" alt="Mythic MCP Logo"/>
+  <img src="site/content/assets/mythic-mcp-logo.svg" width="120" alt="Mythic MCP Logo"/>
 </p>
 
 <h1 align="center">Mythic MCP Server</h1>
