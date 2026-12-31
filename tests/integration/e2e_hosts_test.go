@@ -196,7 +196,8 @@ func TestE2E_Hosts_ErrorHandling(t *testing.T) {
 	})
 	assertToolError(t, "mythic_get_callbacks_for_host", err, "not_found")
 
-	// A mismatched operation ID must be rejected by the operation guard.
+	// A mismatched operation ID must be rejected by the current-operation
+	// boundary rather than queried against another operation.
 	_, err = setup.CallMCPTool("mythic_get_hosts", map[string]interface{}{
 		"operation_id": 999999,
 	})

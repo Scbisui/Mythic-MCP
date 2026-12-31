@@ -33,13 +33,11 @@ At minimum you must set:
 
 Authentication is optional at startup and can be supplied either as:
 
-- `MYTHIC_API_TOKEN` (recommended; token mode disables `mythic_login`), **or**
+- `MYTHIC_API_TOKEN` (recommended; token mode disables `mythic_login`, and Mythic 4 API tokens are bound to one operation by Mythic), **or**
 - `MYTHIC_USERNAME` + `MYTHIC_PASSWORD` in the environment, **or**
 - username/password later via the `mythic_login` MCP tool (leave credentials unset in `.env`; call `mythic_login` with operator-provided credentials during the session).
 
-Strongly recommended:
-
-- `MYTHIC_EXPECTED_OPERATION` — exact operation name that locks the server to one Mythic operation for its lifetime. Without it, the server pins the first operation resolved for the authenticated user.
+Operation access and isolation are enforced by Mythic platform permissions, scopes, and API token operation binding. The server operates in the authenticated session's current Mythic operation and scopes queries/result filtering to it.
 
 Other useful settings:
 
@@ -109,7 +107,7 @@ The script spawns the command (parsed with `shlex.split`) with `MCP_TRANSPORT=st
 
 ### Auth and environment
 
-Auth and Mythic connection settings are configured on the MCP server side via environment variables (`MYTHIC_URL`, `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`, optional `MYTHIC_DOCS_URL`, and recommended `MYTHIC_EXPECTED_OPERATION`); they are never hardcoded in the script or passed on the command line.
+Auth and Mythic connection settings are configured on the MCP server side via environment variables (`MYTHIC_URL`, `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`, optional `MYTHIC_DOCS_URL`); they are never hardcoded in the script or passed on the command line. Only `MYTHIC_URL` is required for startup.
 
 - HTTP: set them in `local-test/.env` for `docker compose`.
 - stdio: export them in your shell before running the script; the spawned server inherits the environment. The script never prints environment variables or secrets.

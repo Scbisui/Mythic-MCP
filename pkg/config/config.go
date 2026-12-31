@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"os"
-	"strings"
 	"time"
 )
 
@@ -16,11 +15,6 @@ type Config struct {
 	Password      string
 	SSL           bool
 	SkipTLSVerify bool
-
-	// ExpectedOperation optionally locks the server to a single Mythic
-	// operation by exact operation name. If empty, the server pins the first
-	// operation resolved for the authenticated user for its lifetime.
-	ExpectedOperation string
 
 	// Server settings
 	LogLevel string
@@ -38,15 +32,14 @@ type Config struct {
 // LoadFromEnv loads configuration from environment variables
 func LoadFromEnv() (*Config, error) {
 	cfg := &Config{
-		MythicURL:         os.Getenv("MYTHIC_URL"),
-		APIToken:          os.Getenv("MYTHIC_API_TOKEN"),
-		Username:          os.Getenv("MYTHIC_USERNAME"),
-		Password:          os.Getenv("MYTHIC_PASSWORD"),
-		SSL:               getEnvBool("MYTHIC_SSL", true),
-		SkipTLSVerify:     getEnvBool("MYTHIC_SKIP_TLS_VERIFY", false),
-		ExpectedOperation: strings.TrimSpace(os.Getenv("MYTHIC_EXPECTED_OPERATION")),
-		LogLevel:          getEnvString("LOG_LEVEL", "info"),
-		Timeout:           getEnvDuration("TIMEOUT", 30*time.Second),
+		MythicURL:     os.Getenv("MYTHIC_URL"),
+		APIToken:      os.Getenv("MYTHIC_API_TOKEN"),
+		Username:      os.Getenv("MYTHIC_USERNAME"),
+		Password:      os.Getenv("MYTHIC_PASSWORD"),
+		SSL:           getEnvBool("MYTHIC_SSL", true),
+		SkipTLSVerify: getEnvBool("MYTHIC_SKIP_TLS_VERIFY", false),
+		LogLevel:      getEnvString("LOG_LEVEL", "info"),
+		Timeout:       getEnvDuration("TIMEOUT", 30*time.Second),
 
 		// File vending defaults
 		FileVendingEnabled:  getEnvBool("FILE_VENDING_ENABLED", true),

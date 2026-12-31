@@ -93,7 +93,7 @@ func requireProcessTreeScopedToOperation(t *testing.T, tool string, items []inte
 				proc = m
 			}
 			require.Equal(t, operationID, mapInt(proc, "operation_id"),
-				"%s process tree node %d must belong to pinned operation %d", tool, count, operationID)
+				"%s process tree node %d must belong to current operation %d", tool, count, operationID)
 			count++
 			walk(children)
 		}

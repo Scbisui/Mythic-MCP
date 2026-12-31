@@ -155,8 +155,9 @@ func (t *testTransport) Close() error {
 //   - otherwise: username/password mode using MYTHIC_USERNAME (default
 //     mythic_admin) and MYTHIC_PASSWORD, authenticated via SDK Login.
 //
-// In both modes MYTHIC_EXPECTED_OPERATION is required and must exactly match
-// the authenticated identity's current operation; tests never auto-switch.
+// In both modes SetupE2ETest resolves the authenticated identity's current
+// operation via whoami for test scoping and never switches operations.
+// Operation isolation is delegated to Mythic permissions/token binding.
 func SetupE2ETest(t *testing.T) *MCPTestSetup {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -164,13 +165,6 @@ func SetupE2ETest(t *testing.T) *MCPTestSetup {
 	// Get Mythic connection settings from environment.
 	mythicURL := getEnvOrDefault("MYTHIC_URL", "https://127.0.0.1:7443")
 	apiToken := strings.TrimSpace(os.Getenv("MYTHIC_API_TOKEN"))
-
-	// Never run tests against an unintended Mythic operation. The caller must
-	// explicitly name the expected operation, and the account's current
-	// operation must already match it (no automatic operation switching).
-	expectedOperation := strings.TrimSpace(os.Getenv("MYTHIC_EXPECTED_OPERATION"))
-	require.NotEmpty(t, expectedOperation,
-		"MYTHIC_EXPECTED_OPERATION not set - set it to the exact Mythic operation name before running E2E tests")
 
 	var (
 		cfg          *config.Config
@@ -185,13 +179,12 @@ func SetupE2ETest(t *testing.T) *MCPTestSetup {
 		identity = "API token identity"
 
 		cfg = &config.Config{
-			MythicURL:         mythicURL,
-			APIToken:          apiToken,
-			ExpectedOperation: expectedOperation,
-			SSL:               true,
-			SkipTLSVerify:     true,
-			LogLevel:          "error", // Quiet during tests
-			Timeout:           30 * time.Second,
+			MythicURL:     mythicURL,
+			APIToken:      apiToken,
+			SSL:           true,
+			SkipTLSVerify: true,
+			LogLevel:      "error", // Quiet during tests
+			Timeout:       30 * time.Second,
 		}
 
 		// Create Mythic SDK client for verification. An API-token client is
@@ -218,14 +211,13 @@ func SetupE2ETest(t *testing.T) *MCPTestSetup {
 			"MYTHIC_PASSWORD not set - E2E tests require MYTHIC_API_TOKEN or username/password credentials for a running Mythic instance")
 
 		cfg = &config.Config{
-			MythicURL:         mythicURL,
-			Username:          mythicUsername,
-			Password:          mythicPassword,
-			ExpectedOperation: expectedOperation,
-			SSL:               true,
-			SkipTLSVerify:     true,
-			LogLevel:          "error", // Quiet during tests
-			Timeout:           30 * time.Second,
+			MythicURL:     mythicURL,
+			Username:      mythicUsername,
+			Password:      mythicPassword,
+			SSL:           true,
+			SkipTLSVerify: true,
+			LogLevel:      "error", // Quiet during tests
+			Timeout:       30 * time.Second,
 		}
 
 		// Create Mythic SDK client for verification
@@ -244,15 +236,16 @@ func SetupE2ETest(t *testing.T) *MCPTestSetup {
 		require.NoError(t, err, "Failed to authenticate with Mythic")
 	}
 
-	// Enforce the operation guard before creating the MCP server or running tests.
+	// Resolve the authenticated identity's current operation for test scoping.
+	// Tests never switch operations; operation isolation is enforced by Mythic
+	// permissions/token binding.
 	me, err := mythicClient.GetMe(ctx)
 	require.NoError(t, err, "Failed to query current Mythic user/operation")
 	require.NotNil(t, me.CurrentOperation,
-		"Current Mythic operation is not set for %s (expected %q); refusing to auto-switch operations",
-		identity, expectedOperation)
-	require.Equal(t, expectedOperation, me.CurrentOperation.Name,
-		"Current Mythic operation %q does not match MYTHIC_EXPECTED_OPERATION=%q; refusing to run E2E tests against an unintended operation",
-		me.CurrentOperation.Name, expectedOperation)
+		"Current Mythic operation is not set for %s; select an operation before running E2E tests",
+		identity)
+	require.NotZero(t, me.CurrentOperation.ID,
+		"Current Mythic operation for %s must have a positive ID", identity)
 
 	setup := newMCPTestSetup(t, ctx, cancel, cfg)
 	setup.MythicClient = mythicClient
@@ -268,24 +261,20 @@ func SetupE2ETest(t *testing.T) *MCPTestSetup {
 }
 
 // SetupTokenOnlyMCPServer starts an MCP test server configured with only an
-// API token (no username/password) and the expected operation lock.
+// API token (no username/password). The current operation is resolved by the
+// tools/server from the authenticated token identity.
 func SetupTokenOnlyMCPServer(t *testing.T, token string) *MCPTestSetup {
 	t.Helper()
 	require.NotEmpty(t, token, "API token is required")
 
-	expectedOperation := strings.TrimSpace(os.Getenv("MYTHIC_EXPECTED_OPERATION"))
-	require.NotEmpty(t, expectedOperation,
-		"MYTHIC_EXPECTED_OPERATION not set - set it to the exact Mythic operation name before running E2E tests")
-
 	mythicURL := getEnvOrDefault("MYTHIC_URL", "https://127.0.0.1:7443")
 	cfg := &config.Config{
-		MythicURL:         mythicURL,
-		APIToken:          token,
-		ExpectedOperation: expectedOperation,
-		SSL:               true,
-		SkipTLSVerify:     true,
-		LogLevel:          "error",
-		Timeout:           30 * time.Second,
+		MythicURL:     mythicURL,
+		APIToken:      token,
+		SSL:           true,
+		SkipTLSVerify: true,
+		LogLevel:      "error",
+		Timeout:       30 * time.Second,
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return newMCPTestSetup(t, ctx, cancel, cfg)
@@ -352,12 +341,12 @@ func e2eUsername() string {
 }
 
 // requireItemsScopedToOperation asserts that every returned map row exposes an
-// operation_id equal to the pinned operation ID. Call it for response types
-// that include operation_id so wrong-operation rows fail loudly instead of
-// being silently filtered out by the test.
+// operation_id equal to the test's current operation ID. Call it for response
+// types that include operation_id so wrong-operation rows fail loudly instead
+// of being silently filtered out by the test.
 func requireItemsScopedToOperation(t *testing.T, tool string, items []interface{}, operationID int, context string) {
 	t.Helper()
-	require.NotZero(t, operationID, "%s: pinned operation ID must be known for scoping assertion", tool)
+	require.NotZero(t, operationID, "%s: current operation ID must be known for scoping assertion", tool)
 	checked := 0
 	for i, raw := range items {
 		m, ok := raw.(map[string]interface{})
@@ -369,7 +358,7 @@ func requireItemsScopedToOperation(t *testing.T, tool string, items []interface{
 			t.Fatalf("%s: %s row %d has no operation_id field; cannot verify operation scoping", tool, context, i)
 		}
 		require.Equal(t, operationID, mapInt(m, "operation_id"),
-			"%s: %s row %d operation_id=%v must equal pinned operation %d",
+			"%s: %s row %d operation_id=%v must equal current operation %d",
 			tool, context, i, opVal, operationID)
 		checked++
 	}
@@ -377,23 +366,23 @@ func requireItemsScopedToOperation(t *testing.T, tool string, items []interface{
 }
 
 // requireRowsScopedWhenOperationIDPresent asserts every returned row exposes a
-// valid operation_id equal to the pinned operation ID. All operation-owned
+// valid operation_id equal to the current operation ID. All operation-owned
 // response types used from tools must now carry operation_id; a missing or
 // zero field is a failure, never a silent pass.
 func requireRowsScopedWhenOperationIDPresent(t *testing.T, tool string, items []interface{}, operationID int, context string) bool {
 	t.Helper()
-	require.NotZero(t, operationID, "%s: pinned operation ID must be known for scoping assertion", tool)
+	require.NotZero(t, operationID, "%s: current operation ID must be known for scoping assertion", tool)
 	requireItemsScopedToOperation(t, tool, items, operationID, context)
 	return true
 }
 
-// requireCallbackInOperation asserts a selected callback belongs to the pinned
+// requireCallbackInOperation asserts a selected callback belongs to the current
 // operation before using it to scope narrower queries.
 func requireCallbackInOperation(t *testing.T, cb *types.Callback, operationID int) {
 	t.Helper()
 	require.NotNil(t, cb)
 	require.Equal(t, operationID, cb.OperationID,
-		"callback %d must belong to pinned operation %d", cb.DisplayID, operationID)
+		"callback %d must belong to current operation %d", cb.DisplayID, operationID)
 }
 
 var keylogLimitationReasons = []string{
@@ -521,7 +510,8 @@ func classifyMCPError(err error) string {
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(msg, "permission denied") || strings.Contains(msg, "does not match the server's pinned operation"):
+	case strings.Contains(msg, "permission denied") ||
+		strings.Contains(msg, "does not match the current operation"):
 		return "permission_denied"
 	case strings.Contains(msg, "api token authentication is configured"):
 		return "auth_mode"
@@ -706,8 +696,8 @@ func decodeBase64Len(s string) int {
 	return len(data)
 }
 
-// verifiedOperation returns the authenticated user's current operation, which
-// SetupE2ETest already verified matches MYTHIC_EXPECTED_OPERATION.
+// verifiedOperation returns the authenticated user's current operation as
+// resolved from whoami; SetupE2ETest also resolves it for test scoping.
 func verifiedOperation(t *testing.T, setup *MCPTestSetup) (int, string) {
 	t.Helper()
 	me, err := setup.MythicClient.GetMe(setup.Ctx)
@@ -753,14 +743,14 @@ func callbackHasSeedMarker(cb *types.Callback) bool {
 // newest display ID first.
 func sortCallbacksForTest(t *testing.T, callbacks []*types.Callback, operationID int) []*types.Callback {
 	t.Helper()
-	require.NotZero(t, operationID, "pinned operation ID must be known before selecting callbacks")
+	require.NotZero(t, operationID, "current operation ID must be known before selecting callbacks")
 	filtered := make([]*types.Callback, 0, len(callbacks))
 	for _, cb := range callbacks {
 		if cb == nil {
 			continue
 		}
 		require.Equal(t, operationID, cb.OperationID,
-			"raw SDK callback %d must belong to pinned operation %d; SDK leaked a cross-operation row",
+			"raw SDK callback %d must belong to current operation %d; SDK leaked a cross-operation row",
 			cb.DisplayID, operationID)
 		filtered = append(filtered, cb)
 	}
@@ -813,7 +803,7 @@ func requireActiveCallbacksOrReturn(t *testing.T, setup *MCPTestSetup, min int) 
 func requireSeededPayloadOrReturn(t *testing.T, setup *MCPTestSetup) (*types.Payload, bool) {
 	t.Helper()
 	opID, _ := verifiedOperation(t, setup)
-	require.NotZero(t, opID, "pinned operation ID must be known before selecting payloads")
+	require.NotZero(t, opID, "current operation ID must be known before selecting payloads")
 	payloads, err := setup.MythicClient.GetPayloads(setup.Ctx)
 	require.NoError(t, err)
 
@@ -823,7 +813,7 @@ func requireSeededPayloadOrReturn(t *testing.T, setup *MCPTestSetup) (*types.Pay
 			continue
 		}
 		require.Equal(t, opID, p.OperationID,
-			"raw SDK payload %d must belong to pinned operation %d; SDK leaked a cross-operation row",
+			"raw SDK payload %d must belong to current operation %d; SDK leaked a cross-operation row",
 			p.ID, opID)
 		if p.Deleted {
 			continue

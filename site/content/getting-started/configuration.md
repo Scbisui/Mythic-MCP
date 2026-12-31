@@ -12,8 +12,7 @@ All configuration is via **environment variables**. No config files needed.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MYTHIC_API_TOKEN` | — | Mythic 4 API token (`mtk_…`) or JWT. When set, the server runs in **token-only** mode: no `mythic_login` is required or allowed. `mtk_…` tokens are bound to one operation by the Mythic server; JWT tokens are accepted for API compatibility but are **not** server-bound, so use `MYTHIC_EXPECTED_OPERATION` with them. **Recommended.** |
-| `MYTHIC_EXPECTED_OPERATION` | — | Exact Mythic operation name lock. When set, the server's resolved current operation must match or data tool calls are blocked with a permission error. Strongly recommended with every mode, and **required for strict single-operation isolation with JWT or username/password auth**. |
+| `MYTHIC_API_TOKEN` | — | Mythic 4 API token (`mtk_…`) or JWT. When set, the server runs in **token-only** mode: no `mythic_login` is required or allowed. `mtk_…` tokens are bound to one operation by the Mythic server; JWT tokens are accepted for API compatibility but are **not** server-bound, so operation access/isolation is enforced by Mythic platform permissions and scopes. **Recommended.** |
 | `MYTHIC_USERNAME` | — | Username for username/password login mode (alternative to API token) |
 | `MYTHIC_PASSWORD` | — | Password for username/password login mode |
 | `MYTHIC_SSL` | `true` | Use HTTPS/TLS when connecting to Mythic |
@@ -25,37 +24,36 @@ All configuration is via **environment variables**. No config files needed.
     Mythic 4 and must be regenerated with the required scopes. `mythic_create_api_token`
     accepts `scopes` (defaults to `["*"]`, which grants broad access — prefer
     least-privilege scopes) and returns the token value only once. API tokens
-    are bound to one operation in Mythic; the server pins the authenticated
-    user's current operation for its lifetime and only exposes data tools for
-    that operation (handlers also reject/filter rows from other operations).
+    are bound to one operation in Mythic. The server operates in the
+    authenticated session's current Mythic operation and scopes queries and
+    result filtering to that operation (handlers also reject/filter rows from
+    other operations). Operation isolation is enforced by Mythic platform
+    permissions, scopes, and token binding.
 
 !!! note "API token mode vs username/password"
     When `MYTHIC_API_TOKEN` is configured, the server starts in token-only
     mode: `mythic_login` is disabled and returns an error without clearing the
     configured token, and `mythic_logout` / `mythic_refresh_token` return clear
     unsupported errors. `mythic_is_authenticated` validates the token via whoami
-    (respecting `MYTHIC_EXPECTED_OPERATION`) and returns `authenticated` or
-    `not authenticated` without exposing secrets. `mythic_get_current_user`
-    always reports the server's pinned operation even if whoami drifts.
-    `mythic_create_api_token` defaults `operator_id` to the pinned user and
-    requires an admin user to target another operator; `mythic_delete_api_token`
-    verifies token ownership and operation before deleting.
+    and returns `authenticated` or `not authenticated` without exposing
+    secrets. `mythic_get_current_user` reports the current Mythic whoami
+    operation. `mythic_create_api_token` defaults `operator_id` to the
+    authenticated user and requires an admin user to target another operator;
+    `mythic_delete_api_token` verifies token ownership and operation before
+    deleting.
 
     Username/password login remains available for local development, CI, and
     E2E testing. E2E tests can also run in API-token mode with
-    `MYTHIC_API_TOKEN` + `MYTHIC_EXPECTED_OPERATION` (no username/password
-    needed); password mode remains required for the real login/logout/refresh
-    test flows. For password mode, set `MYTHIC_USERNAME`/`MYTHIC_PASSWORD` or
-    call `mythic_login`, and set `MYTHIC_EXPECTED_OPERATION` as well for strict
-    single-operation isolation, since username/password sessions are not
-    server-bound to an operation the way `mtk_…` API tokens are.
+    `MYTHIC_API_TOKEN` (no username/password needed); password mode remains
+    required for the real login/logout/refresh test flows. For password mode,
+    set `MYTHIC_USERNAME`/`MYTHIC_PASSWORD` or call `mythic_login`; operation
+    access/isolation is enforced by Mythic platform permissions.
 
 Recommended production configuration:
 
 ```bash
 MYTHIC_URL=https://mythic.lab:7443
-MYTHIC_API_TOKEN=mtk_…                  # Mythic 4 API token
-MYTHIC_EXPECTED_OPERATION=your-operation
+MYTHIC_API_TOKEN=mtk_…                  # Mythic 4 API token (bound to one operation by Mythic)
 ```
 
 ## Optional — Transport

@@ -8,7 +8,7 @@ Process enumeration and tree views.
 
 ## `mythic_get_processes`
 
-Get a list of all processes enumerated in the server's pinned operation
+Get a list of all processes enumerated in the current Mythic operation
 
 _No parameters._
 

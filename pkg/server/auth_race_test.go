@@ -52,11 +52,10 @@ func newCredentialLoginServer(t *testing.T) (*Server, *int64, *int64) {
 	t.Cleanup(srv.Close)
 
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		Username:          "claude",
-		Password:          "test-password-fixture",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		Username:  "claude",
+		Password:  "test-password-fixture",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
@@ -70,18 +69,16 @@ func TestLogoutAtomicallyClearsAuthAndBlocksFastPath(t *testing.T) {
 	_, _, err := s.handleLogin(ctx, nil, loginArgs{Username: "claude", Password: "test-password-fixture"})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), atomic.LoadInt64(authCalls))
-	require.Equal(t, 42, s.operationState().ID)
+	require.Equal(t, 42, s.scopedOperationID())
 	require.True(t, s.mythicClient.IsAuthenticated())
 
 	_, _, err = s.handleLogout(ctx, nil, logoutArgs{})
 	require.NoError(t, err)
 
-	state := s.operationState()
-	assert.Equal(t, 0, state.ID, "logout must clear pinned operation")
-	assert.Equal(t, "", state.Name)
-	s.operationMu.Lock()
+	s.authMu.Lock()
 	assert.True(t, s.loggedOut)
-	s.operationMu.Unlock()
+	s.authMu.Unlock()
+	assert.Nil(t, s.mythicClient.GetCurrentOperation())
 
 	cfg := s.mythicClient.GetConfig()
 	assert.Empty(t, cfg.Username, "logout must clear SDK username")
@@ -91,8 +88,8 @@ func TestLogoutAtomicallyClearsAuthAndBlocksFastPath(t *testing.T) {
 	assert.Empty(t, cfg.RefreshToken, "logout must clear SDK refresh token")
 	assert.False(t, s.mythicClient.IsAuthenticated())
 
-	// Guarded calls must fail closed without hitting /auth or whoami.
-	err = s.ensureOperationContext(ctx)
+	// Data calls must fail closed without hitting /auth or whoami.
+	_, err = s.requireOperationID(ctx, 0)
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, mythic.ErrNotAuthenticated), "error = %v", err)
 
@@ -121,11 +118,10 @@ func TestFailedLoginClearsCredentialsAndBlocksSilentRetry(t *testing.T) {
 	defer srv.Close()
 
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		Username:          "claude",
-		Password:          "test-password-fixture",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		Username:  "claude",
+		Password:  "test-password-fixture",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
@@ -140,13 +136,50 @@ func TestFailedLoginClearsCredentialsAndBlocksSilentRetry(t *testing.T) {
 	assert.Empty(t, cfg.AccessToken)
 	assert.Empty(t, cfg.RefreshToken)
 
-	// Retrying through the guard must not issue another login.
-	err = s.ensureOperationContext(ctx)
+	// Retrying through the auth boundary must not issue another login.
+	_, err = s.requireOperationID(ctx, 0)
 	require.Error(t, err)
 	assert.Equal(t, int64(1), atomic.LoadInt64(&authCalls), "failed login must not silently retry")
 }
 
-func TestConcurrentLoginLogoutGuardRace(t *testing.T) {
+func TestFailedAutoLoginViaDirectSDKToolClearsCredentialsAndBlocksRetry(t *testing.T) {
+	ctx := context.Background()
+	var authCalls int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt64(&authCalls, 1)
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	s, err := NewServer(&config.Config{
+		MythicURL: srv.URL,
+		Username:  "claude",
+		Password:  "test-password-fixture",
+		SSL:       false,
+	})
+	require.NoError(t, err)
+	defer s.Close()
+
+	cs := startMCPSession(t, ctx, s)
+	text, isErr := callToolText(t, ctx, cs, "mythic_get_all_callbacks", map[string]any{})
+	require.True(t, isErr)
+	assert.Contains(t, text, "invalid credentials")
+	assert.Equal(t, int64(1), atomic.LoadInt64(&authCalls))
+
+	cfg := s.mythicClient.GetConfig()
+	assert.Empty(t, cfg.Username)
+	assert.Empty(t, cfg.Password)
+	assert.Empty(t, cfg.AccessToken)
+	assert.Empty(t, cfg.RefreshToken)
+
+	// A second direct SDK-backed tool call must not silently retry login.
+	text, isErr = callToolText(t, ctx, cs, "mythic_get_all_callbacks", map[string]any{})
+	require.True(t, isErr)
+	assert.Contains(t, text, "invalid credentials")
+	assert.Equal(t, int64(1), atomic.LoadInt64(&authCalls), "failed auto-login must not silently retry")
+}
+
+func TestConcurrentLoginLogoutAuthRace(t *testing.T) {
 	ctx := context.Background()
 	s, authCalls, _ := newCredentialLoginServer(t)
 
@@ -159,8 +192,8 @@ func TestConcurrentLoginLogoutGuardRace(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 25; j++ {
-				_ = s.ensureOperationContext(ctx)
-				_, _ = s.fetchPinnedCurrentUser(ctx)
+				_, _ = s.requireOperationID(ctx, 0)
+				_, _ = s.fetchCurrentUser(ctx)
 				_, _, _ = s.handleIsAuthenticated(ctx, nil, isAuthenticatedArgs{})
 			}
 		}()
@@ -177,29 +210,29 @@ func TestConcurrentLoginLogoutGuardRace(t *testing.T) {
 	}
 	wg.Wait()
 
-	// A final logout must leave no pinned operation, no credentials, and no
-	// pathway for concurrent guard checks to re-authenticate.
+	// A final logout must leave no credentials and no pathway for concurrent
+	// auth checks to re-authenticate.
 	_, _, err = s.handleLogout(ctx, nil, logoutArgs{})
 	require.NoError(t, err)
 	before := atomic.LoadInt64(authCalls)
 
-	assert.Equal(t, operationStateSnapshot{}, s.operationState())
+	assert.Nil(t, s.mythicClient.GetCurrentOperation())
 	assert.False(t, s.mythicClient.IsAuthenticated())
 	assert.Empty(t, s.mythicClient.GetConfig().Username)
 	assert.Empty(t, s.mythicClient.GetConfig().Password)
 
-	err = s.ensureOperationContext(ctx)
+	_, err = s.requireOperationID(ctx, 0)
 	require.Error(t, err)
 	assert.True(t, errors.Is(err, mythic.ErrNotAuthenticated), "error = %v", err)
 
-	_, _ = s.fetchPinnedCurrentUser(ctx)
+	_, _ = s.fetchCurrentUser(ctx)
 	_, _, _ = s.handleIsAuthenticated(ctx, nil, isAuthenticatedArgs{})
 	assert.Equal(t, before, atomic.LoadInt64(authCalls), "no login may occur after final logout")
-	assert.Equal(t, operationStateSnapshot{}, s.operationState())
+	assert.Nil(t, s.mythicClient.GetCurrentOperation())
 }
 
-func TestIsAuthenticatedRevalidatesPinnedSession(t *testing.T) {
-	var mode int32 // 0=valid, 1=revoked, 2=drifted operation
+func TestIsAuthenticatedRevalidatesSession(t *testing.T) {
+	var mode int32 // 0=valid, 1=revoked, 2=whoami reports different operation
 	var whoamiCalls int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeGQLRequest(t, r)
@@ -226,23 +259,23 @@ func TestIsAuthenticatedRevalidatesPinnedSession(t *testing.T) {
 
 	ctx := context.Background()
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		APIToken:          "mtk_secret_value",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		APIToken:  "mtk_secret_value",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
 
-	// First call pins operation 42 via fresh whoami.
+	// First call resolves operation 42 via fresh whoami.
 	text, _, err := s.handleIsAuthenticated(ctx, nil, isAuthenticatedArgs{})
 	require.NoError(t, err)
 	assert.Equal(t, "authenticated", text.Content[0].(*mcp.TextContent).Text)
-	assert.Equal(t, 42, s.operationState().ID)
+	current := s.mythicClient.GetCurrentOperation()
+	require.NotNil(t, current)
+	assert.Equal(t, 42, *current)
 	require.GreaterOrEqual(t, atomic.LoadInt64(&whoamiCalls), int64(1))
 
-	// Revoked token must report not authenticated even though the operation is
-	// pinned; it must also not leak the token.
+	// Revoked token must report not authenticated and must not leak the token.
 	atomic.StoreInt32(&mode, 1)
 	whoamiBefore := atomic.LoadInt64(&whoamiCalls)
 	text, meta, err := s.handleIsAuthenticated(ctx, nil, isAuthenticatedArgs{})
@@ -251,20 +284,20 @@ func TestIsAuthenticatedRevalidatesPinnedSession(t *testing.T) {
 	assert.Equal(t, false, meta.(map[string]interface{})["authenticated"])
 	assert.NotContains(t, text.Content[0].(*mcp.TextContent).Text, "mtk_secret_value")
 	assert.Greater(t, atomic.LoadInt64(&whoamiCalls), whoamiBefore, "is_authenticated must freshly query whoami")
-	assert.Equal(t, 42, s.operationState().ID, "validation failure must not mutate pinned state")
-	current := s.mythicClient.GetCurrentOperation()
+	current = s.mythicClient.GetCurrentOperation()
 	require.NotNil(t, current)
-	assert.Equal(t, 42, *current, "pinned SDK operation must be restored")
+	assert.Equal(t, 42, *current, "validation failure must not mutate SDK current operation")
 
-	// Upstream operation drift must fail verification while restoring the pin.
+	// A different operation reported by whoami still authenticates; there is
+	// no server-side expected-operation name lock.
 	atomic.StoreInt32(&mode, 2)
 	text, meta, err = s.handleIsAuthenticated(ctx, nil, isAuthenticatedArgs{})
 	require.NoError(t, err)
-	assert.Equal(t, "not authenticated", text.Content[0].(*mcp.TextContent).Text)
-	assert.Equal(t, false, meta.(map[string]interface{})["authenticated"])
+	assert.Equal(t, "authenticated", text.Content[0].(*mcp.TextContent).Text)
+	assert.Equal(t, true, meta.(map[string]interface{})["authenticated"])
 	current = s.mythicClient.GetCurrentOperation()
 	require.NotNil(t, current)
-	assert.Equal(t, 42, *current)
+	assert.Equal(t, 42, *current, "SDK operation boundary remains stable")
 
 	// Valid token reports authenticated again.
 	atomic.StoreInt32(&mode, 0)
@@ -293,7 +326,7 @@ func TestServerRejectsZeroOperationIDRows(t *testing.T) {
 	assert.Contains(t, err.Error(), "permission denied")
 
 	// Filtering must never accept missing/zero row operation IDs, and an
-	// unresolved pinned operation yields no rows at all.
+	// unresolved current operation yields no rows at all.
 	items := []int{0, 5, 6}
 	filtered := filterByOperationID(items, 5, func(v int) int { return v })
 	assert.Equal(t, []int{5}, filtered)
@@ -343,25 +376,24 @@ func TestRefreshTokenRejectsSDKOperationMismatchAndClearsAuth(t *testing.T) {
 	defer srv.Close()
 
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		Username:          "claude",
-		Password:          "test-password-fixture",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		Username:  "claude",
+		Password:  "test-password-fixture",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
 
 	_, _, err = s.handleLogin(ctx, nil, loginArgs{Username: "claude", Password: "test-password-fixture"})
 	require.NoError(t, err)
-	require.Equal(t, 42, s.operationState().ID)
+	require.Equal(t, 42, s.scopedOperationID())
 
 	_, _, err = s.handleRefreshToken(ctx, nil, refreshTokenArgs{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "permission denied")
 	assert.Contains(t, err.Error(), "operation 99")
 
-	assert.Equal(t, operationStateSnapshot{}, s.operationState(), "mismatched refresh must clear pinned operation")
+	assert.Nil(t, s.mythicClient.GetCurrentOperation(), "mismatched refresh must clear SDK operation state")
 	cfg := s.mythicClient.GetConfig()
 	assert.Empty(t, cfg.Username, "mismatched refresh must clear username")
 	assert.Empty(t, cfg.Password, "mismatched refresh must clear password")
@@ -370,7 +402,7 @@ func TestRefreshTokenRejectsSDKOperationMismatchAndClearsAuth(t *testing.T) {
 	assert.False(t, s.mythicClient.IsAuthenticated())
 
 	// Guarded calls and further refresh attempts must not silently re-login.
-	err = s.ensureOperationContext(ctx)
+	_, err = s.requireOperationID(ctx, 0)
 	require.Error(t, err)
 	_, _, err = s.handleRefreshToken(ctx, nil, refreshTokenArgs{})
 	require.Error(t, err)
@@ -378,13 +410,12 @@ func TestRefreshTokenRejectsSDKOperationMismatchAndClearsAuth(t *testing.T) {
 	assert.Equal(t, int64(1), atomic.LoadInt64(&refreshCalls), "blocked refresh must not call /refresh again")
 }
 
-func TestRefreshTokenRejectsWhoamiDriftAfterRefresh(t *testing.T) {
+func TestRefreshTokenDoesNotRevalidateWhoamiDrift(t *testing.T) {
 	ctx := context.Background()
-	var authCalls, refreshCalls, whoamiCalls int64
+	var whoamiCalls int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth":
-			atomic.AddInt64(&authCalls, 1)
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"access_token":  "jwt-access",
@@ -395,7 +426,6 @@ func TestRefreshTokenRejectsWhoamiDriftAfterRefresh(t *testing.T) {
 				},
 			})
 		case "/refresh":
-			atomic.AddInt64(&refreshCalls, 1)
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"access_token":  "rotated-access",
@@ -413,11 +443,7 @@ func TestRefreshTokenRejectsWhoamiDriftAfterRefresh(t *testing.T) {
 				return
 			}
 			atomic.AddInt64(&whoamiCalls, 1)
-			if r.Header.Get("Authorization") == "Bearer rotated-access" {
-				writeGQLData(w, whoamiData(99, "OTHER", "claude"))
-				return
-			}
-			writeGQLData(w, whoamiData(42, "GOAD_LAB", "claude"))
+			writeGQLData(w, whoamiData(99, "OTHER", "claude"))
 		default:
 			t.Errorf("unexpected path: %s", r.URL.Path)
 			http.Error(w, "unexpected path", http.StatusBadRequest)
@@ -426,40 +452,25 @@ func TestRefreshTokenRejectsWhoamiDriftAfterRefresh(t *testing.T) {
 	defer srv.Close()
 
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		Username:          "claude",
-		Password:          "test-password-fixture",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		Username:  "claude",
+		Password:  "test-password-fixture",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
 
 	_, _, err = s.handleLogin(ctx, nil, loginArgs{Username: "claude", Password: "test-password-fixture"})
 	require.NoError(t, err)
-	require.Equal(t, 42, s.operationState().ID)
 	whoamiBefore := atomic.LoadInt64(&whoamiCalls)
 
-	_, _, err = s.handleRefreshToken(ctx, nil, refreshTokenArgs{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "permission denied")
-	assert.Contains(t, err.Error(), "pinned operation")
-	assert.Greater(t, atomic.LoadInt64(&whoamiCalls), whoamiBefore, "refresh must revalidate whoami")
-
-	assert.Equal(t, operationStateSnapshot{}, s.operationState(), "drifted refresh must clear pinned operation")
-	cfg := s.mythicClient.GetConfig()
-	assert.Empty(t, cfg.Username)
-	assert.Empty(t, cfg.Password)
-	assert.Empty(t, cfg.AccessToken, "rotated token must be cleared on revalidation failure")
-	assert.Empty(t, cfg.RefreshToken)
-	assert.False(t, s.mythicClient.IsAuthenticated())
-
-	err = s.ensureOperationContext(ctx)
-	require.Error(t, err)
-	_, _, err = s.handleRefreshToken(ctx, nil, refreshTokenArgs{})
-	require.Error(t, err)
-	assert.Equal(t, int64(1), atomic.LoadInt64(&authCalls), "must not silently re-authenticate")
-	assert.Equal(t, int64(1), atomic.LoadInt64(&refreshCalls), "blocked refresh must not call /refresh again")
+	_, meta, err := s.handleRefreshToken(ctx, nil, refreshTokenArgs{})
+	require.NoError(t, err)
+	assert.Equal(t, true, meta.(map[string]interface{})["success"])
+	assert.Equal(t, whoamiBefore, atomic.LoadInt64(&whoamiCalls), "refresh must not revalidate whoami/operation drift")
+	assert.Equal(t, 42, s.scopedOperationID())
+	assert.Equal(t, "rotated-access", s.mythicClient.GetConfig().AccessToken)
+	assert.True(t, s.mythicClient.IsAuthenticated())
 }
 
 func TestRefreshTokenSucceedsWhenOperationMatches(t *testing.T) {
@@ -504,11 +515,10 @@ func TestRefreshTokenSucceedsWhenOperationMatches(t *testing.T) {
 	defer srv.Close()
 
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		Username:          "claude",
-		Password:          "test-password-fixture",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		Username:  "claude",
+		Password:  "test-password-fixture",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
@@ -520,16 +530,15 @@ func TestRefreshTokenSucceedsWhenOperationMatches(t *testing.T) {
 	_, meta, err := s.handleRefreshToken(ctx, nil, refreshTokenArgs{})
 	require.NoError(t, err)
 	assert.Equal(t, true, meta.(map[string]interface{})["success"])
-	assert.Greater(t, atomic.LoadInt64(&whoamiCalls), beforeWhoami, "refresh must revalidate whoami")
-	assert.Equal(t, 42, s.operationState().ID)
-	assert.Equal(t, "GOAD_LAB", s.operationState().Name)
+	assert.Equal(t, beforeWhoami, atomic.LoadInt64(&whoamiCalls), "refresh must not revalidate whoami")
+	assert.Equal(t, 42, s.scopedOperationID())
 	cfg := s.mythicClient.GetConfig()
 	assert.Equal(t, "rotated-access", cfg.AccessToken)
 	assert.Equal(t, "rotated-refresh", cfg.RefreshToken)
 	assert.True(t, s.mythicClient.IsAuthenticated())
 }
 
-func TestConcurrentRefreshLogoutAndGuardRace(t *testing.T) {
+func TestConcurrentRefreshLogoutAuthRace(t *testing.T) {
 	ctx := context.Background()
 	var authCalls, refreshCalls int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -572,11 +581,10 @@ func TestConcurrentRefreshLogoutAndGuardRace(t *testing.T) {
 	defer srv.Close()
 
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		Username:          "claude",
-		Password:          "test-password-fixture",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		Username:  "claude",
+		Password:  "test-password-fixture",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
@@ -589,8 +597,8 @@ func TestConcurrentRefreshLogoutAndGuardRace(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 15; j++ {
-				_ = s.ensureOperationContext(ctx)
-				_, _ = s.fetchPinnedCurrentUser(ctx)
+				_, _ = s.requireOperationID(ctx, 0)
+				_, _ = s.fetchCurrentUser(ctx)
 				_, _, _ = s.handleIsAuthenticated(ctx, nil, isAuthenticatedArgs{})
 				_, _, _ = s.handleRefreshToken(ctx, nil, refreshTokenArgs{})
 			}
@@ -612,7 +620,7 @@ func TestConcurrentRefreshLogoutAndGuardRace(t *testing.T) {
 	require.NoError(t, err)
 	before := atomic.LoadInt64(&authCalls)
 
-	assert.Equal(t, operationStateSnapshot{}, s.operationState())
+	assert.Nil(t, s.mythicClient.GetCurrentOperation())
 	assert.False(t, s.mythicClient.IsAuthenticated())
 	cfg := s.mythicClient.GetConfig()
 	assert.Empty(t, cfg.Username)
@@ -620,7 +628,7 @@ func TestConcurrentRefreshLogoutAndGuardRace(t *testing.T) {
 	assert.Empty(t, cfg.AccessToken)
 	assert.Empty(t, cfg.RefreshToken)
 
-	err = s.ensureOperationContext(ctx)
+	_, err = s.requireOperationID(ctx, 0)
 	require.Error(t, err)
 	_, _, _ = s.handleRefreshToken(ctx, nil, refreshTokenArgs{})
 	assert.Equal(t, before, atomic.LoadInt64(&authCalls), "no login may occur after final logout")

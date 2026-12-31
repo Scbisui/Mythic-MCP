@@ -14,7 +14,7 @@ func (s *Server) registerCredentialsTools() {
 	// mythic_get_credentials - List all credentials
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_credentials",
-		Description: "Get a list of all credentials stored in the server's pinned operation",
+		Description: "Get a list of all credentials stored in the current Mythic operation",
 	}, s.handleGetCredentials)
 
 	// mythic_get_credential - Get specific credential
@@ -47,7 +47,7 @@ func (s *Server) registerArtifactsTools() {
 	// mythic_get_artifacts - List all artifacts
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_artifacts",
-		Description: "Get a list of all artifacts (IOCs, forensic evidence) in the server's pinned operation",
+		Description: "Get a list of all artifacts (IOCs, forensic evidence) in the current Mythic operation",
 	}, s.handleGetArtifacts)
 
 	// mythic_get_artifact - Get specific artifact

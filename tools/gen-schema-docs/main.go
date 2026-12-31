@@ -78,11 +78,11 @@ var fileMeta = map[string]struct{ title, desc string }{
 // single tool description.
 var categoryNotes = map[string]string{
 	"tools_auth": `!!! note "Authentication modes"
-    - **API token mode (` + "`MYTHIC_API_TOKEN=mtk_…`" + `):** token-only; no ` + "`mythic_login`" + ` is needed or allowed. Mythic 4 API tokens are bound to one operation by the Mythic server. Recommended production setup: ` + "`MYTHIC_API_TOKEN=mtk_…`" + ` plus ` + "`MYTHIC_EXPECTED_OPERATION`" + `.
-    - **JWT in ` + "`MYTHIC_API_TOKEN`" + `:** accepted for API compatibility, but JWTs are not server-bound to an operation. Pair with ` + "`MYTHIC_EXPECTED_OPERATION`" + ` so MCP operation scoping enforces single-operation isolation.
-    - **Username/password mode:** call ` + "`mythic_login`" + ` (or configure ` + "`MYTHIC_USERNAME`" + `/` + "`MYTHIC_PASSWORD`" + `). Requires ` + "`MYTHIC_EXPECTED_OPERATION`" + ` for strict single-operation isolation.
-    - ` + "`mythic_is_authenticated`" + ` validates credentials/API token via whoami and returns ` + "`authenticated`" + ` or ` + "`not authenticated`" + ` without leaking secrets. ` + "`mythic_get_current_user`" + ` always reports the server's pinned operation. ` + "`mythic_create_api_token`" + ` defaults ` + "`operator_id`" + ` to the pinned user and requires admin to target another operator; ` + "`mythic_delete_api_token`" + ` verifies token operation and ownership before deletion.
-    - In token mode, ` + "`mythic_logout`" + ` and ` + "`mythic_refresh_token`" + ` are unsupported; rotate the token in Mythic and restart the server.`,
+    - **API token mode (` + "`MYTHIC_API_TOKEN=mtk_…`" + `):** token-only; no ` + "`mythic_login`" + ` is needed or allowed. Mythic 4 API tokens are bound to an operation by the Mythic server, and operation access is enforced by Mythic permissions and token binding.
+    - **JWT in ` + "`MYTHIC_API_TOKEN`" + `:** accepted for API compatibility; operation access is governed by the authenticated identity's Mythic permissions.
+    - **Username/password mode:** call ` + "`mythic_login`" + ` (or configure ` + "`MYTHIC_USERNAME`" + `/` + "`MYTHIC_PASSWORD`" + `). Operation access is governed by the authenticated operator's Mythic permissions.
+    - ` + "`mythic_is_authenticated`" + ` validates credentials/API token via whoami and returns ` + "`authenticated`" + ` or ` + "`not authenticated`" + ` without leaking secrets. ` + "`mythic_get_current_user`" + ` reports the authenticated user and their current Mythic operation. Tools validate caller-supplied ` + "`operation_id`" + ` values against the current operation and fail closed on cross-operation requests. ` + "`mythic_create_api_token`" + ` defaults ` + "`operator_id`" + ` to the authenticated user, binds the token to the current operation, and requires admin to target another operator; ` + "`mythic_delete_api_token`" + ` verifies token operation and ownership before deletion.
+    - In token mode, ` + "`mythic_login`" + `, ` + "`mythic_logout`" + `, and ` + "`mythic_refresh_token`" + ` are unsupported; rotate the token in Mythic and restart the server.`,
 	"tools_files": "!!! note \"Download behavior\"\n" +
 		"    When file vending is enabled (`FILE_VENDING_ENABLED=true`, the default),\n" +
 		"    `mythic_download_file` stores the file temporarily and returns a one-time\n" +

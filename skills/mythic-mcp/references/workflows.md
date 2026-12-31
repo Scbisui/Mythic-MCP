@@ -1,19 +1,19 @@
 # Workflows
 
-Practical, numbered playbooks for operating a single pinned Mythic v4 operation through the Mythic MCP Server. Example values are placeholders (`7`, `42`, `"your-operation"`, `"mtk_your-token"`, UUIDs like `"00000000-0000-0000-0000-000000000000"`).
+Practical, numbered playbooks for operating in the authenticated session's current Mythic v4 operation through the Mythic MCP Server. Example values are placeholders (`7`, `42`, `"your-operation"`, `"mtk_your-token"`, UUIDs like `"00000000-0000-0000-0000-000000000000"`).
 
 **Confirmation gates:** Read-only discovery does not require approval, but every impactful action below is marked **[CONFIRM]**. Before running it, state the exact operation, target IDs, action, and expected impact, and obtain explicit operator approval.
 
 ## 1. Session preflight, authentication, and operation verification
 
 1. Call `mythic_is_authenticated {}`.
-   - `authenticated` / `{"authenticated": true}` means the token or session is valid and the pinned operation is verifiable.
-   - `not authenticated` / `{"authenticated": false}` means invalid/expired/revoked credentials, no active password session, or expected-operation mismatch. Do not loop.
-2. Call `mythic_get_current_user {}` and confirm `current_operation` matches the operator-approved operation. This tool always reports the pinned operation, not a drifted upstream `whoami`.
+   - `authenticated` / `{"authenticated": true}` means the token or session is valid and the current operation is verifiable.
+   - `not authenticated` / `{"authenticated": false}` means invalid/expired/revoked credentials, no active password session, or whoami failure. Do not loop.
+2. Call `mythic_get_current_user {}` and confirm `current_operation` matches the operator-approved operation. This tool reports the current Mythic whoami operation.
 3. If unauthenticated:
-   - **Token mode (`MYTHIC_API_TOKEN` set):** never call `mythic_login`. Ask the operator to verify/rotate the token and restart the server with `MYTHIC_EXPECTED_OPERATION=your-operation`.
-   - **Password mode:** call `mythic_login {"username": "your-user", "password": "your-password"}` with operator-provided credentials (never echo them), then repeat steps 1–2. Failed login or operation mismatch clears credentials; another explicit login is required only after the operator fixes the cause.
-4. If any response contains `permission denied`, `operation mismatch`, `missing_scope`, or an unexpected operation name, stop and report the exact message. Never probe another operation ID or try to switch operations.
+   - **Token mode (`MYTHIC_API_TOKEN` set):** never call `mythic_login`. Ask the operator to verify/rotate the token and restart the server.
+   - **Password mode:** call `mythic_login {"username": "your-user", "password": "your-password"}` with operator-provided credentials (never echo them), then repeat steps 1–2. Failed login clears credentials; another explicit login is required only after the operator fixes the cause.
+4. If any response contains `permission denied`, `missing_scope`, or an unexpected operation name, stop and report the exact message. Never probe another operation ID or try to switch operations.
 
 ## 2. Discover callback and capabilities → issue command → wait → read output → artifacts/MITRE
 
@@ -93,7 +93,7 @@ Practical, numbered playbooks for operating a single pinned Mythic v4 operation 
 
 ## 4. Host, process, and network inventory
 
-1. **Hosts:** `mythic_get_hosts {}` (or `{"operation_id": <pinned_id>}`; any other ID is rejected). Host objects may use operation-scoped synthetic IDs.
+1. **Hosts:** `mythic_get_hosts {}` (or `{"operation_id": <current_operation_id>}`; any other ID is rejected as an SDK operation boundary). Host objects may use operation-scoped synthetic IDs.
 2. **Host details:** `mythic_get_host_by_id {"host_id": <id returned by mythic_get_hosts>}` or `mythic_get_host_by_hostname {"hostname": "host7"}`.
 3. **Callbacks on a host:** `mythic_get_callbacks_for_host {"hostname": "host7"}`.
 4. **Network map:** `mythic_get_host_network_map {}`.
@@ -200,13 +200,13 @@ Practical, numbered playbooks for operating a single pinned Mythic v4 operation 
    }
    ```
 
-   - Omit `operation_id` (or pass only the pinned ID); any other operation is rejected.
+   - Omit `operation_id` (or pass only the current operation ID); any other operation is rejected.
    - Omit `operator_id` to default to yourself; targeting another operator requires an admin user.
    - Omit `scopes` only with explicit approval: it defaults to `["*"]` (broad). Prefer least-privilege scopes; Mythic enforces the scope ceiling.
    - `token_type` is deprecated/ignored.
 4. **Capture the token value once:** it appears in the text and `structuredContent.token_value` at creation only. Hand it directly to the operator via an approved secure channel, never echo it in chat/logs, and record the returned `token_id` (there is no MCP tool to list API tokens).
 5. **Rotation:** create a replacement with the needed scopes, update the server's `MYTHIC_API_TOKEN` and restart the MCP server, confirm `mythic_is_authenticated` + `mythic_get_current_user`, then **[CONFIRM]** delete the old token if its `token_id` is known.
-6. **[CONFIRM] Delete:** `mythic_delete_api_token {"token_id": 123}`. The server verifies the token is visible in the pinned operation, belongs to the pinned operation, and is owned by you (or you are an admin) before deletion.
+6. **[CONFIRM] Delete:** `mythic_delete_api_token {"token_id": 123}`. The server verifies the token is visible in the current operation, belongs to the current operation, and is owned by you (or you are an admin) before deletion.
 
 ## 9. Safe manual JSON testing via `local-test/scripts/call_mcp_tool.py`
 
@@ -252,7 +252,6 @@ Use this for local diagnostics, not as a substitute for the MCP client. It calls
    ```bash
    export MYTHIC_URL=https://mythic.lab:7443
    export MYTHIC_API_TOKEN=mtk_your-token
-   export MYTHIC_EXPECTED_OPERATION=your-operation
    python3 local-test/scripts/call_mcp_tool.py --transport stdio \
      --command "go run ./cmd/mythic-mcp" \
      --tool mythic_is_authenticated

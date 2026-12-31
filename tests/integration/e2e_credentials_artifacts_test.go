@@ -120,7 +120,7 @@ func TestE2E_Credentials_CreateAndManage(t *testing.T) {
 		"deleted_flag", deletedCred.Deleted)
 }
 
-// TestE2E_Credentials_GetCredentials tests listing credentials scoped to the pinned operation
+// TestE2E_Credentials_GetCredentials tests listing credentials scoped to the current operation
 func TestE2E_Credentials_GetCredentials(t *testing.T) {
 	setup := SetupE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)

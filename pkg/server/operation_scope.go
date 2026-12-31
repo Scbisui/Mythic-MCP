@@ -7,20 +7,20 @@ import (
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
 
-// validateReturnedOperation rejects a single row when no operation is pinned,
-// when the row has no valid operation_id (0), or when the row's operation_id
-// does not match the server's pinned operation.
+// validateReturnedOperation rejects a single row when no current operation is
+// known, when the row has no valid operation_id (0), or when the row's
+// operation_id does not match the authenticated session's current operation.
 func (s *Server) validateReturnedOperation(what string, rowID, rowOpID int) error {
 	opID := s.scopedOperationID()
 	if opID <= 0 {
-		return fmt.Errorf("permission denied: no operation is pinned for this server; refusing access to %s %d", what, rowID)
+		return fmt.Errorf("permission denied: no current operation is available for this session; refusing access to %s %d", what, rowID)
 	}
 	if rowOpID <= 0 {
 		return fmt.Errorf("permission denied: %s %d has no valid operation_id; refusing access to operation-owned data", what, rowID)
 	}
 	if rowOpID != opID {
 		return fmt.Errorf(
-			"permission denied: %s %d belongs to operation %d, not the server's pinned operation %d; cross-operation access is not allowed",
+			"permission denied: %s %d belongs to operation %d, not the current operation %d; cross-operation access is not allowed",
 			what, rowID, rowOpID, opID,
 		)
 	}

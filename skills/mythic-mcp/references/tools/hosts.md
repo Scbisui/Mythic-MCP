@@ -14,7 +14,7 @@ Get all hosts tracked in a specific operation
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted. |
 
 ---
 
@@ -50,7 +50,7 @@ Get network topology map showing host relationships in an operation
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted. |
 
 ---
 

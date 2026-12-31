@@ -9,9 +9,9 @@ on:
 
 env:
   MYTHIC_REF: Mythic-v4.0.0
-  # Dedicated operation created/selected below. E2E tests and the seed tool
-  # refuse to run unless the account's current operation matches this name.
-  MYTHIC_EXPECTED_OPERATION: "MCP E2E CI"
+  # Dedicated operation created/selected for CI. Operation access is enforced
+  # by Mythic platform permissions/token binding, not a local env check.
+  CI_OPERATION_NAME: "MCP E2E CI"
 
 jobs:
   e2e-integration:
@@ -219,7 +219,7 @@ jobs:
         run: |
           echo "::group::Creating dedicated CI operation"
           set -euo pipefail
-          MYTHIC_OPERATION="$MYTHIC_EXPECTED_OPERATION"
+          MYTHIC_OPERATION="$CI_OPERATION_NAME"
           LOGIN_RESPONSE=$(curl -skS -X POST "$MYTHIC_URL/auth" \
             -H 'Content-Type: application/json' \
             --data "$(jq -n --arg username "$MYTHIC_USERNAME" --arg password "$MYTHIC_PASSWORD" '{username:$username,password:$password}')")
@@ -250,8 +250,8 @@ jobs:
 
       # Every matrix job starts a fresh Mythic stack, and every phase needs
       # seeded callbacks/payloads (Phase 1 hosts/files, Phase 2 payloads/C2,
-      # etc). The seed tool is reuse-first/idempotent and refuses to run unless
-      # the account's current operation matches MYTHIC_EXPECTED_OPERATION.
+      # etc). The seed tool is reuse-first/idempotent and runs in the
+      # account's current operation selected above.
       - name: Seed Real Callbacks and Payloads
         id: seed-callbacks
         env:
@@ -259,7 +259,6 @@ jobs:
           MYTHIC_USERNAME: "mythic_admin"
           MYTHIC_PASSWORD: ${{ steps.mythic-creds.outputs.password }}
           MYTHIC_SKIP_TLS_VERIFY: "true"
-          MYTHIC_EXPECTED_OPERATION: ${{ env.MYTHIC_EXPECTED_OPERATION }}
         run: |
           echo "::group::Seeding real callbacks and payloads"
           go run ./tools/e2e_seed_real_callback
@@ -271,7 +270,6 @@ jobs:
           MYTHIC_USERNAME: "mythic_admin"
           MYTHIC_PASSWORD: ${{ steps.mythic-creds.outputs.password }}
           MYTHIC_SKIP_TLS_VERIFY: "true"
-          MYTHIC_EXPECTED_OPERATION: ${{ env.MYTHIC_EXPECTED_OPERATION }}
           E2E_STRICT: "1"
         run: |
           echo "::group::Running ${{ matrix.test-group }}"

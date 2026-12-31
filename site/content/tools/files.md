@@ -20,7 +20,7 @@ Upload, download, preview, and bulk-export files.
 
 ## `mythic_get_files`
 
-Get a list of all files in the server's pinned operation (uploaded and downloaded)
+Get a list of all files in the current Mythic operation (uploaded and downloaded)
 
 ### Parameters
 
@@ -34,7 +34,7 @@ Get a list of all files in the server's pinned operation (uploaded and downloade
 
 ## `mythic_get_file`
 
-Get metadata and information about a specific file in the server's pinned operation by its UUID
+Get metadata and information about a specific file in the current Mythic operation by its UUID
 
 ### Parameters
 
@@ -48,7 +48,7 @@ Get metadata and information about a specific file in the server's pinned operat
 
 ## `mythic_get_downloaded_files`
 
-Get a list of files downloaded from agents in the server's pinned operation
+Get a list of files downloaded from agents in the current Mythic operation
 
 ### Parameters
 

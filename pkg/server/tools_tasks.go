@@ -230,7 +230,7 @@ type getResponseArgs struct {
 }
 
 type getLatestResponsesArgs struct {
-	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted."`
+	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted."`
 	Limit       int `json:"limit,omitempty" jsonschema:"Maximum number of responses to return (default 50)"`
 }
 

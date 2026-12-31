@@ -9,8 +9,8 @@ hide:
 # :zap: Mythic MCP Server
 
 <p class="tagline">
-AI-powered red team operations — give your AI assistant scoped control of a
-single pinned operation in the
+AI-powered red team operations — give your AI assistant scoped control of the
+current operation in the
 <a href="https://github.com/its-a-feature/Mythic">Mythic C2 Framework</a>.
 </p>
 
@@ -44,8 +44,9 @@ single pinned operation in the
 
 Mythic MCP Server is a **Model Context Protocol** server that exposes
 [Mythic C2 Framework](https://github.com/its-a-feature/Mythic) capabilities as
-structured MCP tools scoped to a single pinned operation, so AI assistants like
-**Claude**, **ChatGPT**, or any MCP-compatible client can:
+structured MCP tools scoped to the authenticated session's current Mythic
+operation, so AI assistants like **Claude**, **ChatGPT**, or any
+MCP-compatible client can:
 
 - :key: **Authenticate** with Mythic instances
 - :package: **Build and deploy** payloads (Xenon, Poseidon, Forge, …)
@@ -119,21 +120,21 @@ go build -o mythic-mcp ./cmd/mythic-mcp
 MCP_TRANSPORT=stdio \
 MYTHIC_URL=https://mythic:7443 \
 MYTHIC_API_TOKEN=mtk_your-token \
-MYTHIC_EXPECTED_OPERATION=your-operation \
   ./mythic-mcp
 
 # Run (Streamable HTTP mode for remote clients; MCP endpoint at /mcp)
 MCP_TRANSPORT=http MCP_HTTP_PORT=3333 \
 MYTHIC_URL=https://mythic:7443 \
 MYTHIC_API_TOKEN=mtk_your-token \
-MYTHIC_EXPECTED_OPERATION=your-operation \
   ./mythic-mcp
 ```
 
-In token mode (`MYTHIC_API_TOKEN`), no `mythic_login` is needed; the server
-pins the authenticated user's current operation and rejects cross-operation
-access. Username/password login mode requires `MYTHIC_EXPECTED_OPERATION` for
-strict single-operation isolation.
+In token mode (`MYTHIC_API_TOKEN`), no `mythic_login` is needed; Mythic binds
+`mtk_…` API tokens to one operation. The server operates in the authenticated
+session's current Mythic operation and scopes queries/result filtering to it.
+Username/password and JWT modes are also supported; operation access and
+isolation are enforced by Mythic platform permissions, scopes, and token
+binding.
 
 See the [Getting Started](getting-started/index.md) guide for full instructions.
 

@@ -221,7 +221,7 @@ Get the latest responses for an operation
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted. |
 | `limit` | `int` | _optional_ | Maximum number of responses to return (default 50) |
 
 ---

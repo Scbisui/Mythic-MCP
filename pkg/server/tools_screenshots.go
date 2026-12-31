@@ -16,37 +16,37 @@ func (s *Server) registerScreenshotsTools() {
 	// mythic_get_screenshots - List screenshots for a callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshots",
-		Description: "Get screenshots captured by a specific callback in the server's pinned operation",
+		Description: "Get screenshots captured by a specific callback in the current Mythic operation",
 	}, s.handleGetScreenshots)
 
 	// mythic_get_screenshot_by_id - Get specific screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_by_id",
-		Description: "Get detailed information about a specific screenshot by its ID in the server's pinned operation",
+		Description: "Get detailed information about a specific screenshot by its ID in the current Mythic operation",
 	}, s.handleGetScreenshotByID)
 
 	// mythic_get_screenshot_timeline - Get screenshots in time range
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_timeline",
-		Description: "Get screenshots from a callback within a specific time range in the server's pinned operation",
+		Description: "Get screenshots from a callback within a specific time range in the current Mythic operation",
 	}, s.handleGetScreenshotTimeline)
 
 	// mythic_get_screenshot_thumbnail - Download screenshot thumbnail
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_screenshot_thumbnail",
-		Description: "Download thumbnail image of a screenshot in the server's pinned operation",
+		Description: "Download thumbnail image of a screenshot in the current Mythic operation",
 	}, s.handleGetScreenshotThumbnail)
 
 	// mythic_download_screenshot - Download full screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_download_screenshot",
-		Description: "Download the full resolution screenshot image from the server's pinned operation",
+		Description: "Download the full resolution screenshot image from the current Mythic operation",
 	}, s.handleDownloadScreenshot)
 
 	// mythic_delete_screenshot - Delete a screenshot
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_delete_screenshot",
-		Description: "Delete a screenshot from the server's pinned operation (destructive operation)",
+		Description: "Delete a screenshot from the current Mythic operation (destructive operation)",
 	}, s.handleDeleteScreenshot)
 }
 

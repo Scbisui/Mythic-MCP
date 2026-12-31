@@ -15,7 +15,7 @@ func (s *Server) registerProcessesTools() {
 	// mythic_get_processes - List all processes
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_processes",
-		Description: "Get a list of all processes enumerated in the server's pinned operation",
+		Description: "Get a list of all processes enumerated in the current Mythic operation",
 	}, s.handleGetProcesses)
 
 	// mythic_get_processes_by_callback - List processes by callback
@@ -57,7 +57,7 @@ type getProcessesByHostArgs struct {
 
 // handleGetProcesses retrieves all processes
 func (s *Server) handleGetProcesses(ctx context.Context, req *mcp.CallToolRequest, args getProcessesArgs) (*mcp.CallToolResult, any, error) {
-	opID, err := s.requireScopedOperationID("processes")
+	opID, err := s.requireScopedOperationID(ctx, "processes")
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -88,7 +88,7 @@ func (s *Server) handleGetProcesses(ctx context.Context, req *mcp.CallToolReques
 
 // handleGetProcessesByCallback retrieves processes for a callback
 func (s *Server) handleGetProcessesByCallback(ctx context.Context, req *mcp.CallToolRequest, args getProcessesByCallbackArgs) (*mcp.CallToolResult, any, error) {
-	opID, err := s.requireScopedOperationID("processes")
+	opID, err := s.requireScopedOperationID(ctx, "processes")
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -130,7 +130,7 @@ func (s *Server) handleGetProcessesByCallback(ctx context.Context, req *mcp.Call
 
 // handleGetProcessTree retrieves process tree for a callback
 func (s *Server) handleGetProcessTree(ctx context.Context, req *mcp.CallToolRequest, args getProcessTreeArgs) (*mcp.CallToolResult, any, error) {
-	opID, err := s.requireScopedOperationID("process tree")
+	opID, err := s.requireScopedOperationID(ctx, "process tree")
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -171,6 +171,10 @@ func (s *Server) handleGetProcessesByHost(ctx context.Context, req *mcp.CallTool
 	// query the host's operation and filter by hostname. This avoids relying
 	// on SDK GetProcessesByHost's callback-ID-only host lookup when host IDs
 	// are operation-scoped synthetic IDs.
+	currentOpID, err := s.requireOperationID(ctx, 0)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
 	host, err := s.resolveHostByID(ctx, args.HostID)
 	if err != nil {
 		return nil, nil, translateError(err)
@@ -178,14 +182,9 @@ func (s *Server) handleGetProcessesByHost(ctx context.Context, req *mcp.CallTool
 
 	opID := host.OperationID
 	if opID == 0 {
-		if pinnedID, _ := s.pinnedOperation(); pinnedID > 0 {
-			opID = pinnedID
-		} else if current := s.mythicClient.GetCurrentOperation(); current != nil {
-			opID = *current
-		}
-	}
-	if opID == 0 {
-		return nil, nil, fmt.Errorf("unable to determine operation for host %d", args.HostID)
+		opID = currentOpID
+	} else if opID != currentOpID {
+		return nil, nil, fmt.Errorf("permission denied: host %d belongs to operation %d, not current operation %d", args.HostID, opID, currentOpID)
 	}
 
 	allProcesses, err := s.mythicClient.GetProcessesByOperation(ctx, opID)

@@ -11,7 +11,7 @@ Screenshot capture timeline, thumbnails, downloads.
 
 ## `mythic_get_screenshots`
 
-Get screenshots captured by a specific callback in the server's pinned operation
+Get screenshots captured by a specific callback in the current Mythic operation
 
 ### Parameters
 
@@ -26,7 +26,7 @@ Get screenshots captured by a specific callback in the server's pinned operation
 
 ## `mythic_get_screenshot_by_id`
 
-Get detailed information about a specific screenshot by its ID in the server's pinned operation
+Get detailed information about a specific screenshot by its ID in the current Mythic operation
 
 ### Parameters
 
@@ -40,7 +40,7 @@ Get detailed information about a specific screenshot by its ID in the server's p
 
 ## `mythic_get_screenshot_timeline`
 
-Get screenshots from a callback within a specific time range in the server's pinned operation
+Get screenshots from a callback within a specific time range in the current Mythic operation
 
 ### Parameters
 
@@ -56,7 +56,7 @@ Get screenshots from a callback within a specific time range in the server's pin
 
 ## `mythic_get_screenshot_thumbnail`
 
-Download thumbnail image of a screenshot in the server's pinned operation
+Download thumbnail image of a screenshot in the current Mythic operation
 
 ### Parameters
 
@@ -70,7 +70,7 @@ Download thumbnail image of a screenshot in the server's pinned operation
 
 ## `mythic_download_screenshot`
 
-Download the full resolution screenshot image from the server's pinned operation
+Download the full resolution screenshot image from the current Mythic operation
 
 ### Parameters
 
@@ -84,7 +84,7 @@ Download the full resolution screenshot image from the server's pinned operation
 
 ## `mythic_delete_screenshot`
 
-Delete a screenshot from the server's pinned operation (destructive operation)
+Delete a screenshot from the current Mythic operation (destructive operation)
 
 ### Parameters
 

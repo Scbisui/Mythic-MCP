@@ -129,7 +129,7 @@ func TestLoadSeedAuthConfigTokenMode(t *testing.T) {
 	t.Setenv("MYTHIC_USERNAME", "")
 	t.Setenv("MYTHIC_PASSWORD", "")
 	t.Setenv("MYTHIC_API_TOKEN", "  mtk_fake_placeholder_token  ")
-	t.Setenv("MYTHIC_EXPECTED_OPERATION", " TEST_OP ")
+	t.Setenv("MYTHIC_EXPECTED_OPERATION", "")
 
 	cfg, err := loadSeedAuthConfig()
 	if err != nil {
@@ -137,9 +137,6 @@ func TestLoadSeedAuthConfigTokenMode(t *testing.T) {
 	}
 	if cfg.AuthMode != seedAuthModeTokenOnly {
 		t.Fatalf("AuthMode = %q; want %q", cfg.AuthMode, seedAuthModeTokenOnly)
-	}
-	if cfg.ExpectedOperation != "TEST_OP" {
-		t.Fatalf("ExpectedOperation = %q; want TEST_OP", cfg.ExpectedOperation)
 	}
 	if cfg.ClientConfig == nil {
 		t.Fatal("ClientConfig is nil")
@@ -167,7 +164,6 @@ func TestBuildSeedAuthConfigTokenModeIgnoresPassword(t *testing.T) {
 		"ignored_user",
 		"fake-placeholder-password",
 		"mtk_fake_placeholder_token",
-		"TEST_OP",
 	)
 	if err != nil {
 		t.Fatalf("buildSeedAuthConfig() error = %v; want nil", err)
@@ -189,7 +185,6 @@ func TestBuildSeedAuthConfigPasswordMode(t *testing.T) {
 		"",
 		"fake-placeholder-password",
 		"   ",
-		"TEST_OP",
 	)
 	if err != nil {
 		t.Fatalf("buildSeedAuthConfig() error = %v; want nil", err)
@@ -213,7 +208,7 @@ func TestBuildSeedAuthConfigPasswordMode(t *testing.T) {
 		t.Fatalf("Timeout = %v; want 30s", cfg.ClientConfig.Timeout)
 	}
 
-	custom, err := buildSeedAuthConfig("https://mythic.example", "operator1", "fake-placeholder-password", "", "TEST_OP")
+	custom, err := buildSeedAuthConfig("https://mythic.example", "operator1", "fake-placeholder-password", "")
 	if err != nil {
 		t.Fatalf("buildSeedAuthConfig(custom username) error = %v", err)
 	}
@@ -223,16 +218,16 @@ func TestBuildSeedAuthConfigPasswordMode(t *testing.T) {
 }
 
 func TestBuildSeedAuthConfigValidation(t *testing.T) {
-	if _, err := buildSeedAuthConfig("", "user", "", "", "TEST_OP"); err == nil {
+	if _, err := buildSeedAuthConfig("", "user", "", ""); err == nil {
 		t.Fatal("missing password and token should fail")
 	}
-	if _, err := buildSeedAuthConfig("", "user", "pw", "", ""); err == nil {
-		t.Fatal("missing expected operation in password mode should fail")
+	if _, err := buildSeedAuthConfig("", "user", "pw", ""); err != nil {
+		t.Fatalf("password mode without expected operation should succeed, got %v", err)
 	}
-	if _, err := buildSeedAuthConfig("", "", "", "mtk_fake", ""); err == nil {
-		t.Fatal("missing expected operation in token mode should fail")
+	if _, err := buildSeedAuthConfig("", "", "", "mtk_fake"); err != nil {
+		t.Fatalf("token mode without expected operation should succeed, got %v", err)
 	}
-	if _, err := buildSeedAuthConfig("https://mythic.example", "user", "pw", "   ", "TEST_OP"); err != nil {
+	if _, err := buildSeedAuthConfig("https://mythic.example", "user", "pw", "   "); err != nil {
 		t.Fatalf("whitespace-only token should fall back to password mode, got %v", err)
 	}
 }
@@ -252,7 +247,11 @@ func TestAuthenticateSeedClientRejectsNilInputs(t *testing.T) {
 	}
 }
 
-func TestVerifyExpectedOperation(t *testing.T) {
+func TestVerifyCurrentOperation(t *testing.T) {
+	// A stale/legacy MYTHIC_EXPECTED_OPERATION value must not affect
+	// current-operation resolution; whoami is authoritative.
+	t.Setenv("MYTHIC_EXPECTED_OPERATION", "OTHER_OP")
+
 	var sawMutation bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -290,16 +289,80 @@ func TestVerifyExpectedOperation(t *testing.T) {
 	}
 	defer client.Close()
 
-	if opID, err := verifyExpectedOperation(context.Background(), client, "GOAD_LAB"); err != nil {
-		t.Fatalf("matching operation rejected: %v", err)
-	} else if opID != 2 {
-		t.Fatalf("verified operation ID = %d; want 2", opID)
+	opID, opName, err := verifyCurrentOperation(context.Background(), client)
+	if err != nil {
+		t.Fatalf("verifyCurrentOperation rejected current operation: %v", err)
 	}
-	if _, err := verifyExpectedOperation(context.Background(), client, "OTHER_OP"); err == nil {
-		t.Fatal("mismatched operation should be rejected")
+	if opID != 2 {
+		t.Fatalf("operation ID = %d; want 2", opID)
+	}
+	if opName != "GOAD_LAB" {
+		t.Fatalf("operation name = %q; want GOAD_LAB", opName)
 	}
 	if sawMutation {
-		t.Fatal("verifyExpectedOperation must not call mutation/switch operations")
+		t.Fatal("verifyCurrentOperation must not call mutation/switch operations")
+	}
+}
+
+func TestVerifyCurrentOperationRejectsInvalidWhoami(t *testing.T) {
+	cases := []struct {
+		name   string
+		whoami map[string]any
+	}{
+		{
+			name: "missing_current_operation",
+			whoami: map[string]any{
+				"status": "success", "error": nil, "user_id": 1, "username": "mythic_admin",
+				"admin": true, "active": true, "current_operation_id": 0, "current_operation": "",
+			},
+		},
+		{
+			name: "non_positive_current_operation_id",
+			whoami: map[string]any{
+				"status": "success", "error": nil, "user_id": 1, "username": "mythic_admin",
+				"admin": true, "active": true, "current_operation_id": -1, "current_operation": "GOAD_LAB",
+			},
+		},
+		{
+			name: "whoami_failure",
+			whoami: map[string]any{
+				"status": "error", "error": "authentication failed",
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var sawMutation bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Query string `json:"query"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				if req.Query == "" || !contains(req.Query, "whoami") {
+					sawMutation = true
+					http.Error(w, "unexpected request", http.StatusBadRequest)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"data": map[string]any{"whoami": tc.whoami},
+				})
+			}))
+			defer srv.Close()
+
+			client, err := mythic.NewClient(&mythic.Config{ServerURL: srv.URL, APIToken: "mtk_test", SSL: false})
+			if err != nil {
+				t.Fatalf("NewClient: %v", err)
+			}
+			defer client.Close()
+
+			if opID, opName, err := verifyCurrentOperation(context.Background(), client); err == nil {
+				t.Fatalf("verifyCurrentOperation = (%d, %q, nil); want error", opID, opName)
+			}
+			if sawMutation {
+				t.Fatal("verifyCurrentOperation must not call mutation/switch operations")
+			}
+		})
 	}
 }
 

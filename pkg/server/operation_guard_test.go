@@ -82,7 +82,7 @@ func callToolText(t *testing.T, ctx context.Context, cs *mcp.ClientSession, name
 	return strings.Join(texts, "\n"), res.IsError
 }
 
-func TestTokenModeServerWorksWithoutLoginAndEnforcesPinnedOperation(t *testing.T) {
+func TestTokenModeServerWorksWithoutLoginAndScopesToCurrentOperation(t *testing.T) {
 	var mu sync.Mutex
 	var whoamiCalls int
 	var hostOperationIDs []int
@@ -133,24 +133,22 @@ func TestTokenModeServerWorksWithoutLoginAndEnforcesPinnedOperation(t *testing.T
 
 	ctx := context.Background()
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		APIToken:          "mtk_only",
-		ExpectedOperation: "  GOAD_LAB  ",
-		SSL:               false,
+		MythicURL: srv.URL,
+		APIToken:  "mtk_only",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
 	require.True(t, s.tokenAuthMode)
-	assert.Equal(t, "GOAD_LAB", s.expectedOperation)
 
 	cs := startMCPSession(t, ctx, s)
 
-	// Read tool works without mythic_login and defaults to the pinned operation.
+	// Read tool works without mythic_login and defaults to the current operation.
 	text, isErr := callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{})
 	assert.False(t, isErr, "mythic_get_hosts failed: %s", text)
 	assert.Contains(t, text, "Hosts in operation 42")
 
-	// Explicit matching operation_id succeeds; omitted op id already used pinned.
+	// Explicit matching operation_id succeeds; omitted op id already used current.
 	text, isErr = callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{"operation_id": 42})
 	assert.False(t, isErr, "mythic_get_hosts with matching operation_id failed: %s", text)
 
@@ -160,7 +158,7 @@ func TestTokenModeServerWorksWithoutLoginAndEnforcesPinnedOperation(t *testing.T
 	assert.Contains(t, text, "permission denied")
 	assert.Contains(t, text, "operation_id 43")
 
-	// create_api_token defaults to pinned operation and rejects mismatched operation_id.
+	// create_api_token defaults to current operation and rejects mismatched operation_id.
 	text, isErr = callToolText(t, ctx, cs, "mythic_create_api_token", map[string]any{
 		"name":   "automation",
 		"scopes": []string{"*"},
@@ -194,15 +192,13 @@ func TestTokenModeServerWorksWithoutLoginAndEnforcesPinnedOperation(t *testing.T
 	assert.False(t, isErr, "mythic_get_hosts after rejected auth ops failed: %s", text)
 	assert.Equal(t, "mtk_only", s.mythicClient.GetConfig().APIToken)
 	assert.True(t, s.mythicClient.IsAuthenticated())
-
-	state := s.operationState()
-	assert.Equal(t, 42, state.ID)
-	assert.Equal(t, "GOAD_LAB", state.Name)
-	assert.Equal(t, 11, state.UserID)
+	assert.Equal(t, 42, s.scopedOperationID())
 
 	mu.Lock()
 	defer mu.Unlock()
-	assert.Equal(t, 1, whoamiCalls, "operation resolution must be cached across tool calls")
+	// whoami is cached by the SDK client's current-operation boundary; the
+	// fresh current-user lookup for token creation issues one extra whoami.
+	assert.Equal(t, 2, whoamiCalls, "current operation resolution must not re-query whoami on every tool call")
 	assert.Equal(t, []int{42, 42, 42}, hostOperationIDs)
 	assert.Equal(t, 42, createTokenOperationID)
 	require.NotEmpty(t, authHeaders)
@@ -211,34 +207,35 @@ func TestTokenModeServerWorksWithoutLoginAndEnforcesPinnedOperation(t *testing.T
 	}
 }
 
-func TestExpectedOperationMismatchBlocksToolCalls(t *testing.T) {
+func TestTokenModeFollowsAuthenticatedOperationWithoutNameLock(t *testing.T) {
 	var mu sync.Mutex
-	var dataQueries int
-	var whoamiCalls int
+	var hostOperationIDs []int
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		req := decodeGQLRequest(t, r)
-		if strings.Contains(req.Query, "whoami") {
-			mu.Lock()
-			whoamiCalls++
-			mu.Unlock()
+		switch {
+		case strings.Contains(req.Query, "whoami"):
+			// Any operation name is allowed; isolation is delegated to Mythic
+			// platform permissions/token binding.
 			writeGQLData(w, whoamiData(7, "OTHER_OPERATION", "claude"))
-			return
+		case strings.Contains(req.Query, "distinct_on: host"):
+			opID := gqlInt(t, req.Variables, "operation_id")
+			mu.Lock()
+			hostOperationIDs = append(hostOperationIDs, opID)
+			mu.Unlock()
+			writeGQLData(w, map[string]interface{}{"callback": []interface{}{}})
+		default:
+			t.Errorf("unexpected GraphQL query: %s", req.Query)
+			http.Error(w, "unexpected query", http.StatusBadRequest)
 		}
-		mu.Lock()
-		dataQueries++
-		mu.Unlock()
-		t.Errorf("data query must not run when operation mismatch blocks call: %s", req.Query)
-		http.Error(w, "unexpected query", http.StatusBadRequest)
 	}))
 	defer srv.Close()
 
 	ctx := context.Background()
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		APIToken:          "mtk_only",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		APIToken:  "mtk_only",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
@@ -246,29 +243,19 @@ func TestExpectedOperationMismatchBlocksToolCalls(t *testing.T) {
 	cs := startMCPSession(t, ctx, s)
 
 	text, isErr := callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{})
-	assert.True(t, isErr)
-	assert.Contains(t, text, "permission denied")
-	assert.Contains(t, text, "operation mismatch")
-	assert.Contains(t, text, "OTHER_OPERATION")
-	assert.Contains(t, text, "GOAD_LAB")
+	assert.False(t, isErr, "mythic_get_hosts failed: %s", text)
+	assert.Contains(t, text, "Hosts in operation 7")
 
-	// A second call is also blocked; no data query ran.
-	text, isErr = callToolText(t, ctx, cs, "mythic_get_current_user", map[string]any{})
-	assert.True(t, isErr)
-	assert.Contains(t, text, "operation mismatch")
-
-	// Auth status tool is still available so clients can inspect state.
-	_, isErr = callToolText(t, ctx, cs, "mythic_is_authenticated", map[string]any{})
+	text, isErr = callToolText(t, ctx, cs, "mythic_is_authenticated", map[string]any{})
 	assert.False(t, isErr)
+	assert.Equal(t, "authenticated", text)
 
 	mu.Lock()
 	defer mu.Unlock()
-	assert.Equal(t, 0, dataQueries)
-	assert.GreaterOrEqual(t, whoamiCalls, 1)
-	assert.Equal(t, 0, s.operationState().ID, "mismatched operation must not be pinned")
+	assert.Equal(t, []int{7}, hostOperationIDs)
 }
 
-func TestOperationIsPinnedForServerLifetimeWhenExpectedUnset(t *testing.T) {
+func TestCurrentOperationUsesSDKBoundary(t *testing.T) {
 	var mu sync.Mutex
 	var whoamiCalls int
 	var hostOperationIDs []int
@@ -283,8 +270,6 @@ func TestOperationIsPinnedForServerLifetimeWhenExpectedUnset(t *testing.T) {
 			if n == 1 {
 				writeGQLData(w, whoamiData(5, "GOAD_LAB", "claude"))
 			} else {
-				// If the guard ever re-resolved, it would observe a different
-				// current operation; pinning must prevent this.
 				writeGQLData(w, whoamiData(6, "SWITCHED", "claude"))
 			}
 			return
@@ -317,8 +302,7 @@ func TestOperationIsPinnedForServerLifetimeWhenExpectedUnset(t *testing.T) {
 	defer mu.Unlock()
 	assert.Equal(t, 1, whoamiCalls)
 	assert.Equal(t, []int{5, 5}, hostOperationIDs)
-	assert.Equal(t, 5, s.operationState().ID)
-	assert.Equal(t, "GOAD_LAB", s.operationState().Name)
+	assert.Equal(t, 5, s.scopedOperationID())
 }
 
 func TestTokenModeAuthToolsRejectWithoutClearingToken(t *testing.T) {
@@ -353,7 +337,7 @@ func TestTokenModeAuthToolsRejectWithoutClearingToken(t *testing.T) {
 	assert.True(t, s.mythicClient.IsAuthenticated())
 }
 
-func TestNonTokenModeLogoutClearsPinnedOperation(t *testing.T) {
+func TestNonTokenModeLogoutClearsAuthState(t *testing.T) {
 	ctx := context.Background()
 	s, err := NewServer(&config.Config{
 		MythicURL: "https://127.0.0.1:1",
@@ -365,16 +349,16 @@ func TestNonTokenModeLogoutClearsPinnedOperation(t *testing.T) {
 	defer s.Close()
 	require.False(t, s.tokenAuthMode)
 
-	s.operationMu.Lock()
-	s.pinnedOperationID = 9
-	s.pinnedOperationName = "GOAD_LAB"
-	s.pinnedUserID = 3
-	s.operationMu.Unlock()
+	s.mythicClient.SetCurrentOperation(9)
 
 	_, _, err = s.handleLogout(ctx, nil, logoutArgs{})
 	require.NoError(t, err)
-	assert.Equal(t, operationStateSnapshot{}, s.operationState())
+	s.authMu.Lock()
+	assert.True(t, s.loggedOut)
+	s.authMu.Unlock()
+	assert.Nil(t, s.mythicClient.GetCurrentOperation())
 	assert.False(t, s.mythicClient.IsAuthenticated())
+	assert.Equal(t, 0, s.scopedOperationID())
 }
 
 func TestCreateAPITokenRejectsMismatchedOperationID(t *testing.T) {
@@ -422,7 +406,7 @@ func TestCreateAPITokenRejectsMismatchedOperationID(t *testing.T) {
 	assert.Equal(t, 0, createOperationID, "mismatched operation must not call Mythic")
 	mu.Unlock()
 
-	// Omitted operation_id defaults to the pinned operation.
+	// Omitted operation_id defaults to the current operation.
 	_, _, err = s.handleCreateAPIToken(ctx, nil, createAPITokenArgs{OperationID: 0})
 	require.NoError(t, err)
 	mu.Lock()

@@ -8,7 +8,7 @@ Credential store and artifact (IOC / forensic evidence) tracking.
 
 ## `mythic_get_credentials`
 
-Get a list of all credentials stored in the server's pinned operation
+Get a list of all credentials stored in the current Mythic operation
 
 _No parameters._
 
@@ -73,7 +73,7 @@ Delete a credential from Mythic
 
 ## `mythic_get_artifacts`
 
-Get a list of all artifacts (IOCs, forensic evidence) in the server's pinned operation
+Get a list of all artifacts (IOCs, forensic evidence) in the current Mythic operation
 
 _No parameters._
 

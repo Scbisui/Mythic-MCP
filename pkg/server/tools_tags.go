@@ -14,7 +14,7 @@ func (s *Server) registerTagsTools() {
 	// mythic_get_tag_types - List all tag types
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_tag_types",
-		Description: "Get a list of all tag types (categories for tags) in the server's pinned operation",
+		Description: "Get a list of all tag types (categories for tags) in the current Mythic operation",
 	}, s.handleGetTagTypes)
 
 	// mythic_get_tag_type - Get specific tag type

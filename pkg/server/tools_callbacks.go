@@ -14,19 +14,19 @@ func (s *Server) registerCallbacksTools() {
 	// mythic_get_all_callbacks - List all callbacks
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_all_callbacks",
-		Description: "Get a list of all callbacks (active agent connections) in the server's pinned operation",
+		Description: "Get a list of all callbacks (active agent connections) in the current Mythic operation",
 	}, s.handleGetAllCallbacks)
 
 	// mythic_get_active_callbacks - List active callbacks
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_active_callbacks",
-		Description: "Get a list of all active callbacks in the server's pinned operation",
+		Description: "Get a list of all active callbacks in the current Mythic operation",
 	}, s.handleGetActiveCallbacks)
 
 	// mythic_get_callback - Get specific callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_callback",
-		Description: "Get details of a specific callback in the server's pinned operation by its display_id (the number shown in the Mythic UI)",
+		Description: "Get details of a specific callback in the current Mythic operation by its display_id (the number shown in the Mythic UI)",
 	}, s.handleGetCallback)
 
 	// mythic_update_callback - Update callback

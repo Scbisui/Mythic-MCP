@@ -154,8 +154,8 @@ func newMockServer(t *testing.T, handler mockGraphQLHandler) (*Server, *[]captur
 
 	s, err := NewServer(&config.Config{MythicURL: srv.URL, APIToken: "mtk_test", SSL: false})
 	require.NoError(t, err)
-	// Direct handler tests bypass the MCP operation guard middleware; pin a
-	// current operation so SDK operation-scoped queries don't need whoami.
+	// Direct handler tests set a current operation so SDK operation-scoped
+	// queries don't need whoami.
 	s.mythicClient.SetCurrentOperation(5)
 	t.Cleanup(func() {
 		_ = s.Close()
@@ -688,21 +688,32 @@ func TestSearchTasksGraphQLFailsClosedOnMalformedOperationRows(t *testing.T) {
 
 	tasks, err := s.searchTasksGraphQL(context.Background(), 5, "ps", "", 0, 50)
 	require.NoError(t, err)
-	require.Len(t, tasks, 1, "only rows with a numeric operation_id matching the pin may be returned")
+	require.Len(t, tasks, 1, "only rows with a numeric operation_id matching the current operation may be returned")
 	assert.Equal(t, float64(1), tasks[0]["id"])
 	assert.Len(t, *requests, 1)
 
 	_, err = s.searchTasksGraphQL(context.Background(), 0, "ps", "", 0, 50)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "permission denied")
-	assert.Len(t, *requests, 1, "unpinned search must fail before querying Mythic")
+	assert.Len(t, *requests, 1, "unresolved search must fail before querying Mythic")
 }
 
 func TestBulkTaskRetrievalRejectsUnresolvedOperation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeGQLRequest(t, r)
+		if strings.Contains(req.Query, "whoami") {
+			writeGQLData(w, whoamiData(0, "", "claude"))
+			return
+		}
+		t.Errorf("unexpected query: %s", req.Query)
+		http.Error(w, "unexpected query", http.StatusBadRequest)
+	}))
+	defer srv.Close()
+
 	s, err := NewServer(&config.Config{
-		MythicURL: "https://127.0.0.1:1",
+		MythicURL: srv.URL,
 		APIToken:  "mtk_test",
-		SSL:       true,
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
@@ -710,7 +721,7 @@ func TestBulkTaskRetrievalRejectsUnresolvedOperation(t *testing.T) {
 	_, _, err = s.handleGetTasksBatch(context.Background(), nil, getTasksBatchArgs{TaskIDs: []int{1}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "permission denied")
-	assert.Contains(t, err.Error(), "no operation is pinned")
+	assert.Contains(t, err.Error(), "no current operation")
 }
 
 func TestProcessTreeFilterRecursivelyEnforcesOperation(t *testing.T) {
@@ -749,14 +760,25 @@ func TestProcessTreeFilterRecursivelyEnforcesOperation(t *testing.T) {
 	assert.NotContains(t, string(data), `"Children":null`)
 
 	assert.Empty(t, filterProcessTreeByOperation([]*types.ProcessTree{rootA}, 0),
-		"unresolved pinned operation must return no tree nodes")
+		"unresolved current operation must return no tree nodes")
 }
 
 func TestProcessHandlersRejectUnresolvedOperation(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req := decodeGQLRequest(t, r)
+		if strings.Contains(req.Query, "whoami") {
+			writeGQLData(w, whoamiData(0, "", "claude"))
+			return
+		}
+		t.Errorf("unexpected query: %s", req.Query)
+		http.Error(w, "unexpected query", http.StatusBadRequest)
+	}))
+	defer srv.Close()
+
 	s, err := NewServer(&config.Config{
-		MythicURL: "https://127.0.0.1:1",
+		MythicURL: srv.URL,
 		APIToken:  "mtk_test",
-		SSL:       true,
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()

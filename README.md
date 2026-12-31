@@ -7,7 +7,7 @@
 <p align="center">
   An MCP server that gives AI assistants structured operational control of the
   <a href="https://github.com/its-a-feature/Mythic">Mythic C2 Framework</a>,
-  scoped to one pinned operation.
+  scoped to the authenticated session's current operation.
 </p>
 
 <p align="center">
@@ -27,7 +27,7 @@
 
 **118 tools · 17 categories · Go · Mythic ≥ 4.0.0**
 
-Mythic MCP Server exposes Mythic C2 capabilities as structured [Model Context Protocol](https://modelcontextprotocol.io) tools, scoped to a single pinned Mythic operation. Connect it to Claude, ChatGPT, or any MCP client and operate Mythic through natural language without cross-operation access.
+Mythic MCP Server exposes Mythic C2 capabilities as structured [Model Context Protocol](https://modelcontextprotocol.io) tools, scoped to the authenticated session's current Mythic operation. Connect it to Claude, ChatGPT, or any MCP client and operate Mythic through natural language; operation access is enforced by Mythic platform permissions, scopes, and API token operation binding.
 
 ```mermaid
 flowchart LR
@@ -39,7 +39,7 @@ flowchart LR
 
 ### Capabilities
 
-- **Auth** — API tokens (recommended, single-operation) or username/password login
+- **Auth** — API tokens (recommended, operation-bound by Mythic), JWT, or username/password login
 - **Payloads** — build, download, inspect agents (Xenon, Poseidon, Forge, …)
 - **Callbacks** — list, task, pivot, manage active sessions
 - **C2 Profiles** — profile definitions, IOCs, sample messages, configuration
@@ -62,14 +62,12 @@ go build -o mythic-mcp ./cmd/mythic-mcp
 MCP_TRANSPORT=stdio \
 MYTHIC_URL=https://mythic.lab:7443 \
 MYTHIC_API_TOKEN=mtk_your-token \
-MYTHIC_EXPECTED_OPERATION=your-operation \
   ./mythic-mcp
 
 # Run (Streamable HTTP — Docker / remote; MCP endpoint at /mcp)
 MCP_TRANSPORT=http MCP_HTTP_PORT=3333 \
 MYTHIC_URL=https://mythic.lab:7443 \
 MYTHIC_API_TOKEN=mtk_your-token \
-MYTHIC_EXPECTED_OPERATION=your-operation \
   ./mythic-mcp
 ```
 
@@ -81,7 +79,6 @@ docker run -d --name mythic-mcp --network mythic_default \
   -p 3333:3333 \
   -e MYTHIC_URL=https://mythic_nginx:7443 \
   -e MYTHIC_API_TOKEN=mtk_your-token \
-  -e MYTHIC_EXPECTED_OPERATION=your-operation \
   -e MCP_TRANSPORT=http -e MCP_HTTP_PORT=3333 \
   -e FILE_VENDING_BASE_URL=http://localhost:3333 \
   -e MYTHIC_SKIP_TLS_VERIFY=true \
@@ -100,8 +97,7 @@ Add to `claude_desktop_config.json`:
       "env": {
         "MCP_TRANSPORT": "stdio",
         "MYTHIC_URL": "https://mythic.lab:7443",
-        "MYTHIC_API_TOKEN": "mtk_your-token",
-        "MYTHIC_EXPECTED_OPERATION": "your-operation"
+        "MYTHIC_API_TOKEN": "mtk_your-token"
       }
     }
   }
@@ -117,9 +113,8 @@ See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/gettin
 | Variable | Required | Default | Description |
 |----------|:--------:|---------|-------------|
 | `MYTHIC_URL` | ✓ | — | Mythic server URL |
-| `MYTHIC_API_TOKEN` | | — | Mythic 4 API token (`mtk_…`) — token-only auth, no `mythic_login` needed, bound to one operation by the Mythic server. JWT tokens are accepted for API compatibility but are **not** server-bound; pair them with `MYTHIC_EXPECTED_OPERATION`. **Recommended production setup: `MYTHIC_API_TOKEN=mtk_…` + `MYTHIC_EXPECTED_OPERATION`.** |
-| `MYTHIC_EXPECTED_OPERATION` | | — | Exact operation name lock. Strongly recommended with every mode and required for strict single-operation isolation with JWT or username/password auth. Mismatches are blocked. |
-| `MYTHIC_USERNAME` / `MYTHIC_PASSWORD` | | — | Alternative: username/password login mode via `mythic_login` (or first tool call when configured). Not usable in API token mode. Requires `MYTHIC_EXPECTED_OPERATION` for strict single-operation isolation. |
+| `MYTHIC_API_TOKEN` | | — | Mythic 4 API token (`mtk_…`) — token-only auth, no `mythic_login` needed, bound to one operation by the Mythic server. JWT tokens are accepted for API compatibility but are **not** server-bound; operation access/isolation is enforced by Mythic platform permissions and scopes. **Recommended production setup: `MYTHIC_API_TOKEN=mtk_…`.** |
+| `MYTHIC_USERNAME` / `MYTHIC_PASSWORD` | | — | Alternative: username/password login mode via `mythic_login` (or first tool call when configured). Not usable in API token mode. |
 | `MYTHIC_SSL` | | `true` | Use HTTPS/TLS when connecting to Mythic |
 | `MYTHIC_SKIP_TLS_VERIFY` | | `false` | Skip TLS certificate verification |
 | `MCP_TRANSPORT` | | `http` | `http` (Streamable HTTP) or `stdio` |
@@ -135,7 +130,7 @@ See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/gettin
 | `FILE_MAX_SIZE_MB` | | `100` | Maximum size of a vended file in MB |
 | `FILE_CLEANUP_INTERVAL` | | `60s` | Interval for cleaning up expired vended files (Go duration) |
 
-<sub>¹ Provide either `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`. In every mode the server pins the authenticated user's current operation for its lifetime and rejects cross-operation access. In token mode, `mythic_login` is disabled and `mythic_logout` / `mythic_refresh_token` are unsupported; `mythic_is_authenticated` validates the token via whoami, and `mythic_get_current_user` always reports the pinned operation.</sub>
+<sub>¹ Provide either `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`. The server operates in the authenticated session's current Mythic operation and scopes queries and result filtering to it; operation isolation is enforced by Mythic platform permissions, scopes, and API token operation binding. Tools validate an optional `operation_id` against the current operation (SDK boundary) and filter returned rows to the current operation. In token mode, `mythic_login` is disabled and `mythic_logout` / `mythic_refresh_token` are unsupported; `mythic_is_authenticated` validates the token via whoami, and `mythic_get_current_user` reports the current Mythic whoami operation.</sub>
 
 ---
 
@@ -143,15 +138,15 @@ See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/gettin
 
 E2E tests live in `tests/integration` and run against a real Mythic ≥ 4.0.0
 instance. Both API-token mode (recommended) and username/password mode are
-supported; `MYTHIC_EXPECTED_OPERATION` is always required and guards against
-running against the wrong operation.
+supported. Run the tests against an account or API token whose current Mythic
+operation is the intended test operation; operation access is enforced by
+Mythic platform permissions and token binding.
 
 ### E2E with API Token
 
 ```bash
 export MYTHIC_URL=https://127.0.0.1:7443
 export MYTHIC_API_TOKEN=mtk_your-test-token
-export MYTHIC_EXPECTED_OPERATION=your-operation
 export MYTHIC_SKIP_TLS_VERIFY=true
 export E2E_STRICT=1
 
@@ -163,9 +158,8 @@ go test -v -tags=integration,e2e ./tests/integration/... -run 'TestE2E_' -timeou
   seed tool, and auth tests authenticate with `MYTHIC_API_TOKEN` only; auth
   tests verify that `mythic_login`, `mythic_logout`, and `mythic_refresh_token`
   are rejected while the token session keeps working.
-- The token must be a Mythic 4 API token bound to the target operation, and the
-  token account's current operation must exactly match
-  `MYTHIC_EXPECTED_OPERATION`. The token value is never printed.
+- The token must be a Mythic 4 API token bound by Mythic to the target
+  operation. The token value is never printed.
 - The full suite creates and deletes API tokens with scopes `["*"]`, so use a
   **dedicated test token with `["*"]`** (or at least every scope exercised by
   the tests, including the scopes needed to mint a wildcard token). Do not
@@ -179,7 +173,6 @@ go test -v -tags=integration,e2e ./tests/integration/... -run 'TestE2E_' -timeou
 export MYTHIC_URL=https://127.0.0.1:7443
 export MYTHIC_USERNAME=mythic_admin
 export MYTHIC_PASSWORD=your-password
-export MYTHIC_EXPECTED_OPERATION=your-operation
 export MYTHIC_SKIP_TLS_VERIFY=true
 export E2E_STRICT=1
 

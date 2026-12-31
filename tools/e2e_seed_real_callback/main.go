@@ -36,9 +36,8 @@ const (
 // seedAuthConfig contains the selected authentication mode and the SDK client
 // configuration derived from MYTHIC_API_TOKEN or MYTHIC_USERNAME/MYTHIC_PASSWORD.
 type seedAuthConfig struct {
-	AuthMode          string
-	ExpectedOperation string
-	ClientConfig      *mythic.Config
+	AuthMode     string
+	ClientConfig *mythic.Config
 }
 
 func loadSeedAuthConfig() (*seedAuthConfig, error) {
@@ -47,27 +46,21 @@ func loadSeedAuthConfig() (*seedAuthConfig, error) {
 		envOrDefault("MYTHIC_USERNAME", "mythic_admin"),
 		os.Getenv("MYTHIC_PASSWORD"),
 		os.Getenv("MYTHIC_API_TOKEN"),
-		os.Getenv("MYTHIC_EXPECTED_OPERATION"),
 	)
 }
 
 // buildSeedAuthConfig selects token-only mode when apiToken is non-empty
 // (trimmed) and otherwise password mode. It never logs or exposes secrets.
-func buildSeedAuthConfig(mythicURL, mythicUsername, mythicPassword, apiToken, expectedOperation string) (*seedAuthConfig, error) {
+func buildSeedAuthConfig(mythicURL, mythicUsername, mythicPassword, apiToken string) (*seedAuthConfig, error) {
 	mythicURL = strings.TrimSpace(mythicURL)
 	if mythicURL == "" {
 		mythicURL = "https://127.0.0.1:7443"
 	}
-	expectedOperation = strings.TrimSpace(expectedOperation)
 	apiToken = strings.TrimSpace(apiToken)
 
 	if apiToken != "" {
-		if expectedOperation == "" {
-			return nil, fmt.Errorf("MYTHIC_EXPECTED_OPERATION is required (exact target operation name; refusing to auto-switch operations)")
-		}
 		return &seedAuthConfig{
-			AuthMode:          seedAuthModeTokenOnly,
-			ExpectedOperation: expectedOperation,
+			AuthMode: seedAuthModeTokenOnly,
 			ClientConfig: &mythic.Config{
 				ServerURL:     mythicURL,
 				APIToken:      apiToken,
@@ -81,16 +74,12 @@ func buildSeedAuthConfig(mythicURL, mythicUsername, mythicPassword, apiToken, ex
 	if mythicPassword == "" {
 		return nil, fmt.Errorf("MYTHIC_PASSWORD is required (or set MYTHIC_API_TOKEN for token-only authentication)")
 	}
-	if expectedOperation == "" {
-		return nil, fmt.Errorf("MYTHIC_EXPECTED_OPERATION is required (exact target operation name; refusing to auto-switch operations)")
-	}
 	mythicUsername = strings.TrimSpace(mythicUsername)
 	if mythicUsername == "" {
 		mythicUsername = "mythic_admin"
 	}
 	return &seedAuthConfig{
-		AuthMode:          seedAuthModePassword,
-		ExpectedOperation: expectedOperation,
+		AuthMode: seedAuthModePassword,
 		ClientConfig: &mythic.Config{
 			ServerURL:     mythicURL,
 			Username:      mythicUsername,
@@ -104,7 +93,7 @@ func buildSeedAuthConfig(mythicURL, mythicUsername, mythicPassword, apiToken, ex
 
 // authenticateSeedClient authenticates the SDK client for the selected mode.
 // Token clients are already authenticated at construction time (EnsureAuthenticated
-// is a no-op) and are validated by the whoami call in verifyExpectedOperation.
+// is a no-op) and are validated by the whoami call in verifyCurrentOperation.
 func authenticateSeedClient(ctx context.Context, client *mythic.Client, authCfg *seedAuthConfig) error {
 	if client == nil {
 		return errors.New("mythic client is required")
@@ -144,11 +133,11 @@ func run() (retErr error) {
 		return err
 	}
 
-	operationID, err := verifyExpectedOperation(ctx, client, authCfg.ExpectedOperation)
+	operationID, operationName, err := verifyCurrentOperation(ctx, client)
 	if err != nil {
-		return fmt.Errorf("operation guard failed: %w", err)
+		return fmt.Errorf("current operation resolution failed: %w", err)
 	}
-	fmt.Printf("auth_mode=%s operation_id=%d operation=%s\n", authCfg.AuthMode, operationID, authCfg.ExpectedOperation)
+	fmt.Printf("auth_mode=%s operation_id=%d operation=%s\n", authCfg.AuthMode, operationID, operationName)
 	writeOutput("auth_mode", authCfg.AuthMode)
 
 	allPayloads, err := client.GetPayloads(ctx)
@@ -302,7 +291,7 @@ func payloadTypeSummary(p *types.Payload) string {
 }
 
 // findReusableSeedPayload returns the newest successful, non-deleted seed
-// payload in the verified operation, or nil when none exists.
+// payload in the current operation, or nil when none exists.
 func findReusableSeedPayload(payloads []*types.Payload, operationID int) *types.Payload {
 	var best *types.Payload
 	for _, p := range payloads {
@@ -323,7 +312,7 @@ func findReusableSeedPayload(payloads []*types.Payload, operationID int) *types.
 }
 
 // seedPayloadMarkerUUIDs collects UUIDs of every seed-marked payload in the
-// verified operation (even if deleted or currently building) so callbacks
+// current operation (even if deleted or currently building) so callbacks
 // linked to a seed payload are still recognized as reusable.
 func seedPayloadMarkerUUIDs(payloads []*types.Payload, operationID int) map[string]bool {
 	uuids := map[string]bool{}
@@ -339,7 +328,7 @@ func seedPayloadMarkerUUIDs(payloads []*types.Payload, operationID int) map[stri
 }
 
 // findSeedPayloadFromCallbacks returns the newest successful non-deleted
-// payload in the verified operation linked to a marked active seed callback.
+// payload in the current operation linked to a marked active seed callback.
 // This keeps payload reuse working even if a payload description marker was
 // temporarily edited, because the callback itself still carries the marker.
 func findSeedPayloadFromCallbacks(callbacks []*types.Callback, operationID int, payloadsByUUID map[string]*types.Payload, seedPayloadUUIDs map[string]bool) *types.Payload {
@@ -504,25 +493,22 @@ func writeOutput(key, value string) {
 	_, _ = fmt.Fprintf(f, "%s=%s\n", key, value)
 }
 
-// verifyExpectedOperation ensures the authenticated account's current operation
-// exactly matches MYTHIC_EXPECTED_OPERATION. It never switches operations and
-// returns the verified operation ID for scoping callbacks/tasks.
-func verifyExpectedOperation(ctx context.Context, client *mythic.Client, expected string) (int, error) {
+// verifyCurrentOperation resolves the authenticated account's current operation
+// from whoami. It never switches operations and returns the operation ID and
+// name for scoping callbacks/tasks. Operation access is enforced by Mythic
+// permissions/token binding rather than a local expected-operation setting.
+func verifyCurrentOperation(ctx context.Context, client *mythic.Client) (int, string, error) {
 	me, err := client.GetMe(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("failed to query current user: %w", err)
+		return 0, "", fmt.Errorf("failed to query current user: %w", err)
 	}
 	if me.CurrentOperation == nil {
-		return 0, fmt.Errorf("account has no current operation; expected %q (not auto-switching)", expected)
-	}
-	if me.CurrentOperation.Name != expected {
-		return 0, fmt.Errorf("current operation %q does not match MYTHIC_EXPECTED_OPERATION=%q (not auto-switching)",
-			me.CurrentOperation.Name, expected)
+		return 0, "", errors.New("account has no current operation (not auto-switching)")
 	}
 	if me.CurrentOperation.ID <= 0 {
-		return 0, fmt.Errorf("current operation %q has invalid ID %d", expected, me.CurrentOperation.ID)
+		return 0, "", fmt.Errorf("current operation %q has invalid ID %d", me.CurrentOperation.Name, me.CurrentOperation.ID)
 	}
-	return me.CurrentOperation.ID, nil
+	return me.CurrentOperation.ID, me.CurrentOperation.Name, nil
 }
 
 // filterCallbacksByOperation returns only callbacks belonging to operationID.
@@ -998,7 +984,7 @@ func firstCommand(cmds []*types.Command, preferred []string) string {
 }
 
 func issueAndWaitTask(ctx context.Context, client *mythic.Client, operationID, callbackDisplayID int, command string, params string) error {
-	// Refuse to task callbacks outside the verified operation even if a caller
+	// Refuse to task callbacks outside the current operation even if a caller
 	// passes a display ID directly.
 	callback, err := client.GetCallbackByID(ctx, callbackDisplayID)
 	if err != nil {
@@ -1009,7 +995,7 @@ func issueAndWaitTask(ctx context.Context, client *mythic.Client, operationID, c
 		if callback != nil {
 			gotOp = callback.OperationID
 		}
-		return fmt.Errorf("refusing to task callback display_id %d: operation %d != verified operation %d",
+		return fmt.Errorf("refusing to task callback display_id %d: operation %d != current operation %d",
 			callbackDisplayID, gotOp, operationID)
 	}
 

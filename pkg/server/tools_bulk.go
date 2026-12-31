@@ -35,7 +35,7 @@ func (s *Server) registerBulkTools() {
 	// mythic_search_tasks - Search/filter tasks across callbacks
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_search_tasks",
-		Description: "Search for tasks across all callbacks in the server's pinned operation with flexible filters. " +
+		Description: "Search for tasks across all callbacks in the current Mythic operation with flexible filters. " +
 			"Filter by command name, status, callback, or any combination. " +
 			"Useful for reviewing operations, finding specific command executions, " +
 			"or checking completion status of multiple tasks.",
@@ -58,7 +58,7 @@ type getTasksBatchArgs struct {
 type searchTasksArgs struct {
 	Command    string `json:"command,omitempty" jsonschema:"Filter by command name (exact match, e.g. 'shell', 'ps')."`
 	Status     string `json:"status,omitempty" jsonschema:"Filter by task status: submitted, processing, processed, completed, error."`
-	CallbackID int    `json:"callback_id,omitempty" jsonschema:"Filter by callback display_id. If omitted, searches across all callbacks in the pinned operation."`
+	CallbackID int    `json:"callback_id,omitempty" jsonschema:"Filter by callback display_id. If omitted, searches across all callbacks in the current operation."`
 	Limit      int    `json:"limit,omitempty" jsonschema:"Maximum number of tasks to return (default 50, max 200)."`
 }
 
@@ -156,7 +156,7 @@ func (s *Server) handleGetTasksBatch(ctx context.Context, req *mcp.CallToolReque
 		return nil, nil, fmt.Errorf("at least one task_id is required")
 	}
 
-	opID, err := s.requireScopedOperationID("tasks")
+	opID, err := s.requireScopedOperationID(ctx, "tasks")
 	if err != nil {
 		return nil, nil, translateError(err)
 	}
@@ -256,9 +256,9 @@ func (s *Server) handleSearchTasks(ctx context.Context, req *mcp.CallToolRequest
 // dynamic where clause composition doesn't map cleanly to the SDK's typed approach.
 func (s *Server) searchTasksGraphQL(ctx context.Context, operationID int, command, status string, callbackDisplayID, limit int) ([]map[string]interface{}, error) {
 	if operationID <= 0 {
-		return nil, fmt.Errorf("permission denied: no operation is pinned for this server; refusing unscoped task search")
+		return nil, fmt.Errorf("permission denied: no current operation is available for this session; refusing unscoped task search")
 	}
-	// Build the where clause dynamically. Always scope to the pinned operation.
+	// Build the where clause dynamically. Always scope to the current operation.
 	where := map[string]interface{}{
 		"operation_id": map[string]interface{}{"_eq": operationID},
 	}

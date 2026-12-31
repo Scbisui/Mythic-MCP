@@ -46,7 +46,7 @@ func (s *Server) registerHostsTools() {
 // Tool argument types for host tools
 
 type getHostsArgs struct {
-	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted."`
+	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted."`
 }
 
 type getHostByIDArgs struct {
@@ -58,7 +58,7 @@ type getHostByHostnameArgs struct {
 }
 
 type getHostNetworkMapArgs struct {
-	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted."`
+	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted."`
 }
 
 type getCallbacksForHostArgs struct {
@@ -116,24 +116,9 @@ func (s *Server) resolveHostByID(ctx context.Context, hostID int) (*types.HostIn
 		return nil, fmt.Errorf("host ID must be positive")
 	}
 
-	if err := s.mythicClient.EnsureAuthenticated(ctx); err != nil {
-		return nil, fmt.Errorf("failed to authenticate with Mythic: %w", err)
-	}
-
-	opID := 0
-	if pinnedID, _ := s.pinnedOperation(); pinnedID > 0 {
-		opID = pinnedID
-	} else if current := s.mythicClient.GetCurrentOperation(); current != nil && *current > 0 {
-		opID = *current
-	} else {
-		me, err := s.mythicClient.GetMe(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("failed to determine current operation: %w", err)
-		}
-		if me.CurrentOperation == nil || me.CurrentOperation.ID <= 0 {
-			return nil, fmt.Errorf("no current operation set")
-		}
-		opID = me.CurrentOperation.ID
+	opID, err := s.requireOperationID(ctx, 0)
+	if err != nil {
+		return nil, err
 	}
 
 	hosts, err := s.mythicClient.GetHosts(ctx, opID)

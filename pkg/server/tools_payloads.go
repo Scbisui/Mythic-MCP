@@ -18,13 +18,13 @@ func (s *Server) registerPayloadsTools() {
 	// mythic_get_payloads - List all payloads
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_payloads",
-		Description: "Get a list of all payloads in the server's pinned operation",
+		Description: "Get a list of all payloads in the current Mythic operation",
 	}, s.handleGetPayloads)
 
 	// mythic_get_payload - Get specific payload
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_payload",
-		Description: "Get details of a specific payload in the server's pinned operation by UUID",
+		Description: "Get details of a specific payload in the current Mythic operation by UUID",
 	}, s.handleGetPayload)
 
 	// mythic_get_payload_types - List payload types
@@ -137,7 +137,7 @@ type getPayloadCommandsArgs struct {
 }
 
 type getPayloadOnHostArgs struct {
-	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted."`
+	OperationID int `json:"operation_id,omitempty" jsonschema:"Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted."`
 }
 
 type waitForPayloadArgs struct {

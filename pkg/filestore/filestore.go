@@ -65,12 +65,10 @@ type Config struct {
 }
 
 // DefaultConfig returns a Config with sensible defaults.
+//
+// Secret is intentionally left empty: New generates a random per-process
+// secret when none is supplied.
 func DefaultConfig() *Config {
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
-		// fallback — should never happen
-		secret = []byte("mythic-mcp-file-vending-secret-key!")
-	}
 	return &Config{
 		Enabled:         true,
 		StoragePath:     "/tmp/mythic-files",
@@ -78,16 +76,25 @@ func DefaultConfig() *Config {
 		MaxFileSizeMB:   100,
 		CleanupInterval: 60 * time.Second,
 		BaseURL:         "http://localhost:3333",
-		Secret:          secret,
 	}
+}
+
+// generateSecret returns 32 cryptographically random bytes for HMAC signing.
+func generateSecret() ([]byte, error) {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, fmt.Errorf("failed to generate HMAC secret: %w", err)
+	}
+	return secret, nil
 }
 
 // FileStore manages temporary file storage and one-time download tokens.
 type FileStore struct {
-	cfg   *Config
-	mu    sync.RWMutex
-	files map[string]*VendedFile // keyed by file ID
-	stop  chan struct{}
+	cfg       *Config
+	mu        sync.RWMutex
+	files     map[string]*VendedFile // keyed by file ID
+	stop      chan struct{}
+	closeOnce sync.Once
 }
 
 // New creates a new FileStore, creates storage directories, cleans stale
@@ -97,16 +104,26 @@ func New(cfg *Config) (*FileStore, error) {
 		cfg = DefaultConfig()
 	}
 
+	// Work on a copy so the caller's Config is not mutated.
+	cfgCopy := *cfg
+	if len(cfgCopy.Secret) == 0 {
+		secret, err := generateSecret()
+		if err != nil {
+			return nil, err
+		}
+		cfgCopy.Secret = secret
+	}
+
 	// Create storage directories
 	for _, subdir := range []FileType{FileTypePayload, FileTypeScreenshot, FileTypeDownload} {
-		dir := filepath.Join(cfg.StoragePath, string(subdir))
+		dir := filepath.Join(cfgCopy.StoragePath, string(subdir))
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return nil, fmt.Errorf("failed to create storage dir %s: %w", dir, err)
 		}
 	}
 
 	fs := &FileStore{
-		cfg:   cfg,
+		cfg:   &cfgCopy,
 		files: make(map[string]*VendedFile),
 		stop:  make(chan struct{}),
 	}
@@ -118,15 +135,17 @@ func New(cfg *Config) (*FileStore, error) {
 	go fs.cleanupLoop()
 
 	logging.Infof("[filestore] initialized storage at %s (token TTL=%s, cleanup=%s)",
-		cfg.StoragePath, cfg.TokenExpiry, cfg.CleanupInterval)
+		fs.cfg.StoragePath, fs.cfg.TokenExpiry, fs.cfg.CleanupInterval)
 
 	return fs, nil
 }
 
 // Close stops the background goroutine and cleans all files.
 func (fs *FileStore) Close() {
-	close(fs.stop)
-	fs.cleanAll()
+	fs.closeOnce.Do(func() {
+		close(fs.stop)
+		fs.cleanAll()
+	})
 }
 
 // StoreFile persists raw bytes to disk and returns a VendedFileResponse
@@ -281,6 +300,10 @@ func (fs *FileStore) ServeDownload(w http.ResponseWriter, r *http.Request) {
 
 // generateToken creates an HMAC-SHA256 token for a file ID.
 func (fs *FileStore) generateToken(fileID string) string {
+	if len(fs.cfg.Secret) == 0 {
+		// Defense in depth: New guarantees a non-empty random secret.
+		panic("filestore: refusing to sign token with empty secret")
+	}
 	mac := hmac.New(sha256.New, fs.cfg.Secret)
 	mac.Write([]byte(fileID))
 	return hex.EncodeToString(mac.Sum(nil))

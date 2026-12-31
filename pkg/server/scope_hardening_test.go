@@ -35,7 +35,7 @@ func writeWhoami(w http.ResponseWriter, id int, name string, admin bool) {
 	writeGQLData(w, whoamiDataWithAdmin(id, name, admin))
 }
 
-func TestGetCurrentUserReportsPinnedOperationAndRestoresSDKOperation(t *testing.T) {
+func TestGetCurrentUserReportsFreshWhoamiAndUsesCurrentOperation(t *testing.T) {
 	var mu sync.Mutex
 	var whoamiCalls int
 	var hostOperationIDs []int
@@ -51,8 +51,6 @@ func TestGetCurrentUserReportsPinnedOperationAndRestoresSDKOperation(t *testing.
 			if n == 1 {
 				writeWhoami(w, 42, "GOAD_LAB", false)
 			} else {
-				// Upstream whoami drifts to a different operation; server must
-				// still report and keep using the pinned operation.
 				writeWhoami(w, 99, "DRIFTED", true)
 			}
 		case strings.Contains(req.Query, "distinct_on: host"):
@@ -70,10 +68,9 @@ func TestGetCurrentUserReportsPinnedOperationAndRestoresSDKOperation(t *testing.
 
 	ctx := context.Background()
 	s, err := NewServer(&config.Config{
-		MythicURL:         srv.URL,
-		APIToken:          "mtk_only",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               false,
+		MythicURL: srv.URL,
+		APIToken:  "mtk_only",
+		SSL:       false,
 	})
 	require.NoError(t, err)
 	defer s.Close()
@@ -83,15 +80,22 @@ func TestGetCurrentUserReportsPinnedOperationAndRestoresSDKOperation(t *testing.
 	require.False(t, isErr, "get_current_user failed: %s", text)
 	assert.Contains(t, text, `"name": "GOAD_LAB"`)
 	assert.Contains(t, text, `"id": 42`)
-	assert.NotContains(t, text, "DRIFTED")
 
-	state := s.operationState()
-	assert.Equal(t, 42, state.ID)
-	assert.Equal(t, "GOAD_LAB", state.Name)
-	assert.False(t, state.Admin, "pinned admin state must not be overwritten by drifted whoami")
 	current := s.mythicClient.GetCurrentOperation()
 	require.NotNil(t, current)
-	assert.Equal(t, 42, *current, "SDK current operation must be restored after whoami drift")
+	assert.Equal(t, 42, *current)
+
+	// get_current_user resolves the user freshly via whoami; it reports the
+	// upstream operation rather than a cached value, while the SDK's operation
+	// boundary keeps the current operation stable.
+	text, isErr = callToolText(t, ctx, cs, "mythic_get_current_user", map[string]any{})
+	require.False(t, isErr, "get_current_user failed: %s", text)
+	assert.Contains(t, text, `"name": "DRIFTED"`)
+	assert.Contains(t, text, `"id": 99`)
+
+	current = s.mythicClient.GetCurrentOperation()
+	require.NotNil(t, current)
+	assert.Equal(t, 42, *current)
 
 	text, isErr = callToolText(t, ctx, cs, "mythic_get_hosts", map[string]any{})
 	require.False(t, isErr, "get_hosts failed: %s", text)
@@ -99,6 +103,7 @@ func TestGetCurrentUserReportsPinnedOperationAndRestoresSDKOperation(t *testing.
 
 	mu.Lock()
 	defer mu.Unlock()
+	assert.Equal(t, 2, whoamiCalls)
 	assert.Equal(t, []int{42}, hostOperationIDs)
 }
 
@@ -124,7 +129,9 @@ func TestIsAuthenticatedValidatesTokenViaWhoami(t *testing.T) {
 		text, isErr := callToolText(t, ctx, cs, "mythic_is_authenticated", map[string]any{})
 		require.False(t, isErr)
 		assert.Equal(t, "authenticated", text)
-		assert.Equal(t, 42, s.operationState().ID)
+		current := s.mythicClient.GetCurrentOperation()
+		require.NotNil(t, current)
+		assert.Equal(t, 42, *current)
 	})
 
 	t.Run("invalid token reports not authenticated without leaking token", func(t *testing.T) {
@@ -156,7 +163,7 @@ func TestIsAuthenticatedValidatesTokenViaWhoami(t *testing.T) {
 		assert.Equal(t, false, meta.(map[string]interface{})["authenticated"])
 	})
 
-	t.Run("expected operation mismatch reports not authenticated", func(t *testing.T) {
+	t.Run("different operation name still reports authenticated from fresh whoami", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			writeWhoami(w, 7, "OTHER_OPERATION", false)
 		}))
@@ -164,10 +171,9 @@ func TestIsAuthenticatedValidatesTokenViaWhoami(t *testing.T) {
 
 		ctx := context.Background()
 		s, err := NewServer(&config.Config{
-			MythicURL:         srv.URL,
-			APIToken:          "mtk_valid",
-			ExpectedOperation: "GOAD_LAB",
-			SSL:               false,
+			MythicURL: srv.URL,
+			APIToken:  "mtk_valid",
+			SSL:       false,
 		})
 		require.NoError(t, err)
 		defer s.Close()
@@ -175,8 +181,10 @@ func TestIsAuthenticatedValidatesTokenViaWhoami(t *testing.T) {
 
 		text, isErr := callToolText(t, ctx, cs, "mythic_is_authenticated", map[string]any{})
 		require.False(t, isErr)
-		assert.Equal(t, "not authenticated", text)
-		assert.Equal(t, 0, s.operationState().ID)
+		assert.Equal(t, "authenticated", text)
+		current := s.mythicClient.GetCurrentOperation()
+		require.NotNil(t, current)
+		assert.Equal(t, 7, *current)
 	})
 }
 
@@ -222,7 +230,7 @@ func TestCreateAPITokenOperatorOwnership(t *testing.T) {
 		return s, &requests, func() { _ = s.Close(); srv.Close() }
 	}
 
-	t.Run("defaults operator_id to pinned user and enforces operation", func(t *testing.T) {
+	t.Run("defaults operator_id to current user and enforces operation", func(t *testing.T) {
 		s, requests, cleanup := newServer(t, false)
 		defer cleanup()
 
@@ -245,7 +253,7 @@ func TestCreateAPITokenOperatorOwnership(t *testing.T) {
 		assert.Empty(t, findRequests(*requests, "createAPIToken"))
 	})
 
-	t.Run("admin may create token for another operator in pinned operation", func(t *testing.T) {
+	t.Run("admin may create token for another operator in current operation", func(t *testing.T) {
 		s, requests, cleanup := newServer(t, true)
 		defer cleanup()
 
@@ -321,7 +329,7 @@ func TestDeleteAPITokenOwnership(t *testing.T) {
 		}
 	}
 
-	t.Run("deletes own token in pinned operation", func(t *testing.T) {
+	t.Run("deletes own token in current operation", func(t *testing.T) {
 		s, requests, cleanup := setup(t, false, []map[string]interface{}{token(7, 42, 11)})
 		defer cleanup()
 
@@ -337,7 +345,7 @@ func TestDeleteAPITokenOwnership(t *testing.T) {
 		_, _, err := s.handleDeleteAPIToken(context.Background(), nil, deleteAPITokenArgs{TokenID: 8})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "permission denied")
-		assert.Contains(t, err.Error(), "pinned operation 42")
+		assert.Contains(t, err.Error(), "current operation 42")
 		assert.Empty(t, findRequests(*requests, "deleteAPIToken"))
 	})
 
@@ -352,7 +360,7 @@ func TestDeleteAPITokenOwnership(t *testing.T) {
 		assert.Empty(t, findRequests(*requests, "deleteAPIToken"))
 	})
 
-	t.Run("admin may delete another operator token in pinned operation", func(t *testing.T) {
+	t.Run("admin may delete another operator token in current operation", func(t *testing.T) {
 		s, requests, cleanup := setup(t, true, []map[string]interface{}{token(10, 42, 22)})
 		defer cleanup()
 
@@ -361,7 +369,7 @@ func TestDeleteAPITokenOwnership(t *testing.T) {
 		assert.Len(t, findRequests(*requests, "deleteAPIToken"), 1)
 	})
 
-	t.Run("rejects token not visible in pinned operation", func(t *testing.T) {
+	t.Run("rejects token not visible in current operation", func(t *testing.T) {
 		s, requests, cleanup := setup(t, false, []map[string]interface{}{})
 		defer cleanup()
 
@@ -374,18 +382,17 @@ func TestDeleteAPITokenOwnership(t *testing.T) {
 
 func TestAuthModeDescription(t *testing.T) {
 	tokenSrv, err := NewServer(&config.Config{
-		MythicURL:         "https://mythic.example.com:7443",
-		APIToken:          "mtk_test",
-		ExpectedOperation: "GOAD_LAB",
-		SSL:               true,
+		MythicURL: "https://mythic.example.com:7443",
+		APIToken:  "mtk_test",
+		SSL:       true,
 	})
 	require.NoError(t, err)
 	defer tokenSrv.Close()
 	desc := tokenSrv.AuthModeDescription()
 	assert.Contains(t, desc, "MYTHIC_API_TOKEN")
 	assert.Contains(t, desc, "no mythic_login needed")
-	assert.Contains(t, desc, "GOAD_LAB")
 	assert.NotContains(t, desc, "mtk_test")
+	assert.NotContains(t, desc, "pinned")
 
 	credSrv, err := NewServer(&config.Config{
 		MythicURL: "https://mythic.example.com:7443",

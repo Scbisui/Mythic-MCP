@@ -38,7 +38,7 @@ func findCallbackWithKeylogs(t *testing.T, setup *MCPTestSetup) (*types.Callback
 	return cbs[0], nil
 }
 
-// TestE2E_Keylogs_GetKeylogs tests listing keylogs scoped to the pinned operation
+// TestE2E_Keylogs_GetKeylogs tests listing keylogs scoped to the current operation
 func TestE2E_Keylogs_GetKeylogs(t *testing.T) {
 	setup := SetupE2ETest(t)
 	operationID, _ := verifiedOperation(t, setup)

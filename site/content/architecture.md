@@ -69,19 +69,19 @@ sequenceDiagram
 
     alt Mythic 4 API Token (mtk_…, recommended)
         AI->>MCP: Any tool call (no mythic_login needed)
-        MCP->>Mythic: whoami (resolve + validate + pin operation)
+        MCP->>Mythic: whoami (resolve current operation)
         MCP->>Mythic: Authorization: Bearer mtk_…
-        Mythic-->>MCP: Response (server-bound to one operation)
+        Mythic-->>MCP: Response (token bound to one operation by Mythic)
     else JWT in MYTHIC_API_TOKEN (compatibility)
         AI->>MCP: Any tool call (no mythic_login needed)
-        MCP->>Mythic: whoami (resolve + pin operation)
-        Note over MCP: JWT is not server-bound; MYTHIC_EXPECTED_OPERATION + MCP operation scoping enforce isolation
+        MCP->>Mythic: whoami (resolve current operation)
+        Note over MCP: JWT is not server-bound; Mythic platform permissions/scopes + MCP operation scoping enforce isolation
         MCP->>Mythic: Authorization: Bearer <JWT>
     else Username / Password
         AI->>MCP: mythic_login(user, pass)
         MCP->>Mythic: POST /auth
         Mythic-->>MCP: JWT access + refresh
-        MCP->>Mythic: whoami (resolve + pin operation)
+        MCP->>Mythic: whoami (resolve current operation)
         MCP-->>AI: "Authenticated as user"
         AI->>MCP: Any tool call
         MCP->>Mythic: Authorization: Bearer <JWT>
@@ -94,53 +94,52 @@ All Mythic 4 API tokens (`mtk_…`) and JWT access tokens are sent with the
 `Authorization: Bearer` header. The legacy `apitoken` header and `/api/v1.4`
 route prefix are not used.
 
-| Mode | Config | Login tool | Server-side operation binding | Recommended use |
+| Mode | Config | Login tool | Operation binding / isolation | Recommended use |
 |------|--------|------------|-------------------------------|-----------------|
-| **API token (recommended)** | `MYTHIC_API_TOKEN=mtk_…` + `MYTHIC_EXPECTED_OPERATION` | Not needed; `mythic_login` is disabled | Mythic 4 binds the API token to one operation | Production / external agents |
-| **JWT token** | `MYTHIC_API_TOKEN=<JWT>` + `MYTHIC_EXPECTED_OPERATION` | Not needed; `mythic_login` is disabled | **Not** server-bound; isolation relies on `MYTHIC_EXPECTED_OPERATION` and MCP operation scoping | Compatibility only |
-| **Username / password** | `MYTHIC_USERNAME`/`MYTHIC_PASSWORD` or `mythic_login` | Required (or first tool call when env creds are set) | Not server-bound; use `MYTHIC_EXPECTED_OPERATION` for strict isolation | Local development and password-mode E2E tests |
+| **API token (recommended)** | `MYTHIC_API_TOKEN=mtk_…` | Not needed; `mythic_login` is disabled | Mythic 4 binds the API token to one operation | Production / external agents |
+| **JWT token** | `MYTHIC_API_TOKEN=<JWT>` | Not needed; `mythic_login` is disabled | **Not** server-bound; isolation enforced by Mythic platform permissions/scopes and MCP operation scoping | Compatibility only |
+| **Username / password** | `MYTHIC_USERNAME`/`MYTHIC_PASSWORD` or `mythic_login` | Required (or first tool call when env creds are set) | Not server-bound; isolation enforced by Mythic platform permissions/scopes and MCP operation scoping | Local development and password-mode E2E tests |
 
 In token mode (`MYTHIC_API_TOKEN` set):
 
 - `mythic_login` returns a clear error and never clears the configured token;
   `mythic_logout` and `mythic_refresh_token` return clear unsupported errors.
   Rotate the token in Mythic and restart the server to change it.
-- `mythic_is_authenticated` validates the token via whoami (respecting the
-  pinned expected operation) and returns `authenticated` or `not authenticated`
-  without exposing secrets.
-- `mythic_get_current_user` always reports the server's pinned operation, even
-  if an upstream whoami response reports a different operation.
-- `mythic_create_api_token` defaults `operator_id` to the pinned user and
+- `mythic_is_authenticated` validates the token via whoami and returns
+  `authenticated` or `not authenticated` without exposing secrets.
+- `mythic_get_current_user` reports the current Mythic whoami operation.
+- `mythic_create_api_token` defaults `operator_id` to the authenticated user and
   requires an admin user to target another operator; `mythic_delete_api_token`
-  verifies the token belongs to the pinned operation and operator (admins may
-  manage tokens for other operators within the same pinned operation).
+  verifies the token belongs to the current operation and operator (admins may
+  manage tokens for other operators within the same operation).
 
 Username/password authentication remains supported for local development, CI,
-and password-mode E2E tests; token-mode E2E tests use `MYTHIC_API_TOKEN` +
-`MYTHIC_EXPECTED_OPERATION` without username/password. Set
-`MYTHIC_EXPECTED_OPERATION` for strict single-operation isolation; otherwise
-the first operation resolved is pinned for the lifetime of the process. Login
-invalidates and re-resolves the pinned operation.
+and password-mode E2E tests; token-mode E2E tests use `MYTHIC_API_TOKEN`
+without username/password. Operation access and isolation are enforced by
+Mythic platform permissions, scopes, and API token operation binding. The
+server resolves the authenticated session's current operation through the SDK
+(querying whoami once if it is not yet known); there is no local
+expected-operation lock or lifetime pin.
 
-### Single-Operation Lock
+### Operation Scoping and Isolation
 
-The server is designed for external agents that must stay inside one Mythic
-operation:
+The server operates in the authenticated session's current Mythic operation.
+Operation isolation is enforced at the platform level (Mythic permissions,
+scopes, and API token operation binding), while the server scopes queries and
+result handling to the session's current operation:
 
-- On the first data tool call (or directly after `mythic_login`), the server
-  calls `whoami` to resolve the authenticated account's current operation and
-  pins that operation ID/name for the lifetime of the process. Subsequent calls
-  reuse the cached resolution and never switch operations.
-- If `MYTHIC_EXPECTED_OPERATION` is set, the resolved operation name must match
-  it exactly. A mismatch returns a clear permission error and blocks the tool
-  call; the server never auto-switches operations.
+- On data tool calls, the SDK ensures authentication and resolves the
+  authenticated account's current operation ID (querying `whoami` once when it
+  is not yet known), and handlers use it to scope queries and validate results.
+  The operation is not re-resolved on every call; there is no local
+  expected-operation lock, lifetime pin, or drift check.
 - Tools that accept an explicit `operation_id` (`mythic_get_hosts`,
   `mythic_get_host_network_map`, `mythic_get_payload_on_host`,
   `mythic_get_latest_responses`, `mythic_create_api_token`) validate it against
-  the pinned operation ID and reject cross-operation requests. When omitted,
-  the pinned operation ID is used.
+  the current operation ID as an SDK boundary and reject cross-operation
+  requests. When omitted, the current operation ID is used.
 - Data tool handlers fail closed: operation-owned result rows must carry an
-  operation ID greater than zero that exactly matches the pinned operation.
+  operation ID greater than zero that exactly matches the current operation.
   Rows with a missing, zero, or mismatched operation ID are rejected (or
   filtered out) rather than treated as allowed. Verified ownership joins are
   used where a table has no direct `operation_id` (for example callback tokens
@@ -150,11 +149,10 @@ operation:
   ATT&CK definitions) are documented exceptions: they are read-only shared
   metadata. Global C2 profile listener control and container output are not
   exposed by this server.
-- Explicit `mythic_logout` clears the pinned operation and SDK credentials
-  atomically and blocks automatic re-authentication; failed logins and
-  expected-operation mismatches also clear credentials instead of retrying
-  silently. `mythic_is_authenticated` revalidates with a fresh upstream whoami
-  while honoring the pinned operation and logout state.
+- Explicit `mythic_logout` clears session state and SDK credentials atomically
+  and blocks automatic re-authentication; failed logins also clear credentials
+  instead of retrying silently. `mythic_is_authenticated` revalidates with a
+  fresh upstream whoami while honoring logout state.
 - Operation management, operator administration, and cross-operation read tools
   are not exposed by this server (the catalog is 118 tools across 17
   categories).

@@ -25,25 +25,19 @@ type Server struct {
 	// the API token is never cleared on logout.
 	tokenAuthMode bool
 
-	// expectedOperation optionally locks the server to an exact operation name.
-	expectedOperation string
+	// authMu serializes authentication state changes and credential use so a
+	// concurrent login/logout/refresh cannot expose half-updated auth state.
+	authMu sync.Mutex
 
-	// operationMu guards the pinned single-operation context.
-	operationMu         sync.Mutex
-	pinnedOperationID   int
-	pinnedOperationName string
-	pinnedUserID        int
-	pinnedUserAdmin     bool
-
-	// loggedOut is set by mythic_logout in credentials mode so the operation
-	// guard does not silently re-authenticate with configured username/password
+	// loggedOut is set by mythic_logout in credentials mode so data calls do
+	// not silently re-authenticate with configured username/password
 	// credentials until the client calls mythic_login again.
 	loggedOut bool
 
-	// authBlockedErr records a fatal authentication or operation-context
-	// failure (invalid credentials, expected-operation mismatch, etc.).
-	// Credentials are cleared when this is set so the guard cannot silently
-	// retry login; it is cleared only by an explicit mythic_login attempt.
+	// authBlockedErr records a fatal authentication failure (invalid
+	// credentials, revoked token, etc.). Credentials are cleared when this is
+	// set so data calls cannot silently retry login; it is cleared only by an
+	// explicit mythic_login attempt.
 	authBlockedErr error
 }
 
@@ -78,11 +72,10 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	}, nil)
 
 	server := &Server{
-		config:            cfg,
-		mcpServer:         mcpServer,
-		mythicClient:      mythicClient,
-		tokenAuthMode:     strings.TrimSpace(cfg.APIToken) != "",
-		expectedOperation: strings.TrimSpace(cfg.ExpectedOperation),
+		config:        cfg,
+		mcpServer:     mcpServer,
+		mythicClient:  mythicClient,
+		tokenAuthMode: strings.TrimSpace(cfg.APIToken) != "",
 	}
 
 	// Initialize file store for file vending
@@ -106,8 +99,9 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	// Register MCP tools
 	server.registerTools()
 
-	// Enforce the single-operation lock before dispatching any data tool call.
-	mcpServer.AddReceivingMiddleware(server.operationGuardMiddleware)
+	// Ensure a usable session before non-auth tool dispatch and record fatal
+	// auto-login failures. Operation scoping remains in the SDK and handlers.
+	mcpServer.AddReceivingMiddleware(server.authenticationMiddleware)
 
 	return server, nil
 }
@@ -115,20 +109,16 @@ func NewServer(cfg *config.Config) (*Server, error) {
 // Authenticate logs in to the Mythic instance. Call this before serving.
 func (s *Server) Authenticate(ctx context.Context) error {
 	logging.Infof("Authenticating with Mythic...")
-	s.operationMu.Lock()
-	defer s.operationMu.Unlock()
+	s.authMu.Lock()
+	defer s.authMu.Unlock()
 
 	s.loggedOut = false
 	s.authBlockedErr = nil
-	s.clearPinnedOperationLocked()
 
 	if err := s.mythicClient.Login(ctx); err != nil {
 		s.mythicClient.Logout()
 		s.authBlockedErr = err
 		return fmt.Errorf("failed to authenticate with Mythic: %w", err)
-	}
-	if err := s.ensureOperationContextLocked(ctx); err != nil {
-		return fmt.Errorf("failed to establish operation context: %w", err)
 	}
 	logging.Infof("Successfully authenticated with Mythic")
 	return nil
@@ -153,10 +143,7 @@ func (s *Server) Run(ctx context.Context, transport mcp.Transport) error {
 // configured authentication mode. It never includes token or password values.
 func (s *Server) AuthModeDescription() string {
 	if s.tokenAuthMode {
-		if s.expectedOperation != "" {
-			return fmt.Sprintf("API token authentication configured via MYTHIC_API_TOKEN (no mythic_login needed; pinned to MYTHIC_EXPECTED_OPERATION=%q)", s.expectedOperation)
-		}
-		return "API token authentication configured via MYTHIC_API_TOKEN (no mythic_login needed; single-operation scoped)"
+		return "API token authentication configured via MYTHIC_API_TOKEN (no mythic_login needed)"
 	}
 	return "unauthenticated credentials mode — call mythic_login to authenticate (MYTHIC_API_TOKEN is not set)"
 }

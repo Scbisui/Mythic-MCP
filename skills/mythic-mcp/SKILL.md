@@ -1,17 +1,17 @@
 ---
 name: mythic-mcp
-description: Operate a single operator-approved Mythic v4 operation through the single-operation-scoped Mythic MCP Server - callbacks, tasks, payloads, files, credentials, artifacts, hosts, processes, tags, C2 profiles, documentation, and related workflows. Use when an agent must inspect or act on Mythic C2 data safely through this MCP server without crossing operation boundaries.
+description: Operate in the authenticated session's current Mythic v4 operation through the operation-scoped Mythic MCP Server - callbacks, tasks, payloads, files, credentials, artifacts, hosts, processes, tags, C2 profiles, documentation, and related workflows. Use when an agent must inspect or act on Mythic C2 data safely through this MCP server without crossing operation boundaries.
 ---
 
-# Mythic MCP (Single-Operation Agent Skill)
+# Mythic MCP (Operation-Scoped Agent Skill)
 
-This skill guides external agents (for example ARTEX) using the Mythic MCP Server. The server exposes **118 tools in 17 categories** for Mythic v4 and **pins one Mythic operation for its lifetime**.
+This skill guides external agents (for example ARTEX) using the Mythic MCP Server. The server exposes **118 tools in 17 categories** for Mythic v4 and **operates in the authenticated session's current Mythic operation**. Operation access and isolation are enforced by Mythic platform permissions, scopes, and API token operation binding; the server scopes queries and result filtering to the current operation and validates optional `operation_id` arguments against it.
 
 Use this skill when the task involves Mythic callbacks, tasking, payloads, files, credentials, artifacts, hosts, processes, tags, C2 profiles, MITRE ATT&CK mapping, documentation, or operation-scoped administration through the MCP tools.
 
 ## Quick-start rules
 
-1. Work only in the operator-approved operation pinned by the MCP server.
+1. Work only in the operator-approved Mythic operation; the server uses the authenticated session's current operation.
 2. Start with `mythic_is_authenticated` and `mythic_get_current_user` (see [Session preflight](#session-preflight)).
 3. In API token mode, do **not** call `mythic_login`. Token auth is already active.
 4. Use **display IDs** (`display_id`) for callbacks and tasks, and use IDs returned by the current tool result for everything else. Never guess IDs.
@@ -22,7 +22,7 @@ Use this skill when the task involves Mythic callbacks, tasking, payloads, files
 
 ## Hard safety boundaries
 
-- **Pinned operation only.** Operate only within the server's pinned operation. Never attempt to switch operations, probe other operation IDs, call removed cross-operation endpoints, or access cross-operation data.
+- **Current operation only.** Operate only within the authenticated session's current Mythic operation. Operation isolation is enforced by Mythic platform permissions, scopes, and API token binding. Never attempt to switch operations, probe other operation IDs, call removed cross-operation endpoints, or access cross-operation data.
 - **No secret exposure.** Never print, echo, log, or paste API tokens, passwords, credential values, signed download URLs, or other secrets unless the operator explicitly requires a specific non-secret field.
 - **No auth shortcuts.** Token mode requires no `mythic_login` and rejects `mythic_login`, `mythic_logout`, and `mythic_refresh_token`. Do not try to work around this.
 - **Use returned IDs.** Callback and task tool arguments use display IDs, not internal database IDs. Prefer IDs returned by the latest tool result.
@@ -35,13 +35,13 @@ Run this before any operational work:
 
 1. Call `mythic_is_authenticated` with `{}`.
    - Expect text `authenticated` and structured content `{"authenticated": true}`.
-   - `not authenticated` means credentials/token are invalid, expired, revoked, or the resolved operation does not satisfy `MYTHIC_EXPECTED_OPERATION`. Report to the operator; do not loop retries.
+   - `not authenticated` means credentials/token are invalid, expired, revoked, or cannot be verified via whoami. Report to the operator; do not loop retries.
 2. Call `mythic_get_current_user` with `{}`.
-   - Confirm the returned `current_operation` is the operator-approved operation. The server always reports its pinned operation, even if upstream `whoami` drifts.
+   - Confirm the returned `current_operation` is the operator-approved operation. This tool reports the current Mythic whoami operation.
 3. If unauthenticated:
    - **Token mode (`MYTHIC_API_TOKEN` configured):** do not call `mythic_login`. Ask the operator to rotate the token and restart the MCP server.
    - **Username/password mode:** call `mythic_login {"username": "...", "password": "..."}` once with operator-provided credentials, then re-run step 1. Never print the password.
-4. If any call returns an operation mismatch or `permission denied`, stop and report it. Do not retry against another operation or attempt to change the server's operation.
+4. If any call returns `permission denied` or an operation/scope error, stop and report it. Do not retry against another operation or attempt to change the server's operation.
 
 ## Core task workflow
 
@@ -81,7 +81,7 @@ Full playbooks: [references/workflows.md](references/workflows.md).
 ## Reference loading guide
 
 - [references/README.md](references/README.md) — index of all references and tool pages.
-- [references/authentication-security.md](references/authentication-security.md) — configuration, auth modes, scopes, operation guard, agent guardrails.
+- [references/authentication-security.md](references/authentication-security.md) — configuration, auth modes, scopes, operation scoping and isolation, agent guardrails.
 - [references/conventions.md](references/conventions.md) — result shapes, IDs, task semantics, command params, manual script.
 - [references/workflows.md](references/workflows.md) — numbered operational playbooks.
 - [references/troubleshooting.md](references/troubleshooting.md) — symptom → cause → action.
@@ -114,7 +114,7 @@ Before any of these, state the exact target (operation, callback/task display ID
 
 Before calling any tool marked **[CONFIRM]** in [references/workflows.md](references/workflows.md):
 
-1. Confirm the pinned operation via `mythic_get_current_user` and confirm the action stays inside it.
+1. Confirm the current Mythic operation via `mythic_get_current_user` and confirm the action stays inside it.
 2. Resolve targets from a fresh list/detail result; state display IDs, UUIDs, or names exactly.
 3. State the tool, arguments, expected effect, and blast radius; obtain explicit operator approval.
 4. After execution, check `isError`, returned IDs/counts, and any partial-failure entries; report accurately.
@@ -122,8 +122,8 @@ Before calling any tool marked **[CONFIRM]** in [references/workflows.md](refere
 
 ### When to stop and ask the operator
 
-- Authentication, required-scope, operation-mismatch, or permission-denied errors occur.
-- A target is outside the pinned operation, an ID cannot be resolved, or data looks cross-operation.
+- Authentication, required-scope, operation, or permission-denied errors occur.
+- A target is outside the current Mythic operation, an ID cannot be resolved, or data looks cross-operation.
 - The desired action is destructive or high-impact and has not been explicitly approved.
 - Task status/output is ambiguous, the task is blocked by OPSEC, or output is too large to summarize safely.
 

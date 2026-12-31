@@ -11,7 +11,7 @@ Flexible tagging system for any Mythic object.
 
 ## `mythic_get_tag_types`
 
-Get a list of all tag types (categories for tags) in the server's pinned operation
+Get a list of all tag types (categories for tags) in the current Mythic operation
 
 _No parameters._
 

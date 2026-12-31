@@ -8,7 +8,7 @@ Build, download, manage, and inspect agent payload binaries.
 
 ## `mythic_get_payloads`
 
-Get a list of all payloads in the server's pinned operation
+Get a list of all payloads in the current Mythic operation
 
 _No parameters._
 
@@ -16,7 +16,7 @@ _No parameters._
 
 ## `mythic_get_payload`
 
-Get details of a specific payload in the server's pinned operation by UUID
+Get details of a specific payload in the current Mythic operation by UUID
 
 ### Parameters
 
@@ -126,7 +126,7 @@ Get list of payloads deployed on hosts in an operation
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the server's pinned operation ID; defaults to the pinned operation when omitted. |
+| `operation_id` | `int` | _optional_ | Optional operation ID. Must match the current operation ID; defaults to the current operation when omitted. |
 
 ---
 

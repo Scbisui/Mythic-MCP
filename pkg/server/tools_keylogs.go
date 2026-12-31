@@ -14,13 +14,13 @@ func (s *Server) registerKeylogsTools() {
 	// mythic_get_keylogs - List all keylogs
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_keylogs",
-		Description: "Get all keylogger data captured in the server's pinned operation",
+		Description: "Get all keylogger data captured in the current Mythic operation",
 	}, s.handleGetKeylogs)
 
 	// mythic_get_keylogs_by_callback - List keylogs by callback
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_get_keylogs_by_callback",
-		Description: "Get all keylogger data captured by a specific callback in the server's pinned operation",
+		Description: "Get all keylogger data captured by a specific callback in the current Mythic operation",
 	}, s.handleGetKeylogsByCallback)
 }
 
