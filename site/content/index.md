@@ -14,7 +14,7 @@ AI-powered red team operations — give your AI assistant structured control of 
 with operation access governed by the Mythic C2 server.
 </p>
 
-[:octicons-mark-github-16: View on GitHub](https://github.com/nbaertsch/Mythic-MCP){ .md-button .md-button--primary }
+[:octicons-mark-github-16: View on GitHub](https://github.com/Scbisui/Mythic-MCP){ .md-button .md-button--primary }
 [:material-book-open-variant: Tool Reference](tools/index.md){ .md-button }
 
 </div>

@@ -1,5 +1,5 @@
 (function () {
-  var REPO = "nbaertsch/Mythic-MCP";
+  var REPO = "Scbisui/Mythic-MCP";
 
   function mountHeaderBadges() {
     var header = document.querySelector(".md-header__inner");

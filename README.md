@@ -11,10 +11,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nbaertsch/Mythic-MCP/actions/workflows/test.yml"><img src="https://github.com/nbaertsch/Mythic-MCP/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <a href="https://github.com/nbaertsch/Mythic-MCP/actions/workflows/deploy-docs.yml"><img src="https://github.com/nbaertsch/Mythic-MCP/actions/workflows/deploy-docs.yml/badge.svg" alt="Docs"></a>
-  <a href="https://goreportcard.com/report/github.com/nbaertsch/Mythic-MCP"><img src="https://goreportcard.com/badge/github.com/nbaertsch/Mythic-MCP" alt="Go Report Card"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/nbaertsch/Mythic-MCP" alt="License"></a>
+  <a href="https://github.com/Scbisui/Mythic-MCP/actions/workflows/test.yml"><img src="https://github.com/Scbisui/Mythic-MCP/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/Scbisui/Mythic-MCP/actions/workflows/deploy-docs.yml"><img src="https://github.com/Scbisui/Mythic-MCP/actions/workflows/deploy-docs.yml/badge.svg" alt="Docs"></a>
+  <a href="https://goreportcard.com/report/github.com/Scbisui/Mythic-MCP"><img src="https://goreportcard.com/badge/github.com/Scbisui/Mythic-MCP" alt="Go Report Card"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Scbisui/Mythic-MCP" alt="License"></a>
 </p>
 
 <p align="center">

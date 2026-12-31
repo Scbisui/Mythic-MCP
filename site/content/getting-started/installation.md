@@ -3,7 +3,7 @@
 ## Build from Source
 
 ```bash
-git clone https://github.com/nbaertsch/Mythic-MCP.git
+git clone https://github.com/Scbisui/Mythic-MCP.git
 cd Mythic-MCP
 go build -o mythic-mcp ./cmd/mythic-mcp
 ```
