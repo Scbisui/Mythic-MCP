@@ -10,6 +10,7 @@ import (
 
 func TestMain(m *testing.M) {
 	code := m.Run()
+	runE2EAutoCleanup()
 	cleanupSharedE2ESetup()
 	os.Exit(code)
 }

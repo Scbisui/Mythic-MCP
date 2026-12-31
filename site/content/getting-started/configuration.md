@@ -48,7 +48,11 @@ All configuration is via **environment variables**. No config files needed.
     set `MYTHIC_USERNAME`/`MYTHIC_PASSWORD` or call `mythic_login`; Mythic
     platform permissions govern operation access. Non-auth E2E tests share one
     authenticated MCP session per test process to avoid repeated logins; auth
-    tests use isolated sessions.
+    tests use isolated sessions. After the suite finishes, the E2E harness
+    stops seeded payload processes and best-effort cleans up E2E callbacks,
+    payloads, files, credentials, tag types, artifacts, and leaked E2E API
+    tokens in the current operation using soft-delete/deactivate actions
+    (`E2E_KEEP_RESOURCES=1` skips this cleanup).
 
 Recommended production configuration:
 
