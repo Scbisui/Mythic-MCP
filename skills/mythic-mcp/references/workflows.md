@@ -10,10 +10,11 @@ Practical, numbered playbooks for operating Mythic v4 through the Mythic MCP Ser
    - `authenticated` / `{"authenticated": true}` means the token or session is valid.
    - `not authenticated` / `{"authenticated": false}` means invalid/expired/revoked credentials, no active password session, or whoami failure. Do not loop.
 2. Call `mythic_get_current_user {}` and confirm the returned user and operation details are appropriate for the operator-approved work. This tool reports the authenticated user's Mythic whoami details.
-3. If unauthenticated:
+3. Optionally call `mythic_get_operations {}` to see operations visible to the session. Mythic filters rows/fields by permission; non-admin sessions may see only their current operation. Never use it to probe or switch operations.
+4. If unauthenticated:
    - **Token mode (`MYTHIC_API_TOKEN` set):** never call `mythic_login`. Ask the operator to verify/rotate the token and restart the server.
    - **Password mode:** call `mythic_login {"username": "your-user", "password": "your-password"}` with operator-provided credentials (never echo them), then repeat steps 1–2. Failed login clears credentials; another explicit login is required only after the operator fixes the cause.
-4. If any response contains `permission denied`, `missing_scope`, or an unexpected operation name, stop and report the exact message. Never probe another operation ID or try to switch operations.
+5. If any response contains `permission denied`, `missing_scope`, or an unexpected operation name, stop and report the exact message. Never probe another operation ID or try to switch operations.
 
 ## 2. Discover callback and capabilities → issue command → wait → read output → artifacts/MITRE
 
@@ -190,7 +191,7 @@ Practical, numbered playbooks for operating Mythic v4 through the Mythic MCP Ser
 ## 8. API token lifecycle (explicit request; Mythic enforces permissions)
 
 1. Confirm the operator explicitly requested token creation/deletion and the required operation, scopes, owner, and purpose.
-2. Check identity/admin status: `mythic_get_current_user {}`. Unauthenticated token creation/deletion permissions (own vs. other operators, operation access) are enforced by Mythic. Operation management is not available through this server.
+2. Check identity/admin status: `mythic_get_current_user {}`. Unauthenticated token creation/deletion permissions (own vs. other operators, operation access) are enforced by Mythic. Operation creation/update/switching is not available through this server; read-only `mythic_get_operations` lists operations Mythic permits the session to see.
 3. **[CONFIRM] Create:** `mythic_create_api_token`:
 
    ```json

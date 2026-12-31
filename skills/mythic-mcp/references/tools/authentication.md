@@ -1,13 +1,13 @@
 # Authentication
 
-Login, logout, API token lifecycle, session management.
+Login, logout, API token lifecycle, session management, accessible operation discovery.
 
 > **Authentication modes**
 >
 > - **API token mode (`MYTHIC_API_TOKEN=mtk_…`):** token-only; no `mythic_login` is needed or allowed. Mythic 4 API tokens are bound to one operation by the Mythic server. **Recommended: `MYTHIC_API_TOKEN=mtk_…`.** Only `MYTHIC_URL` is required for startup.
 > - **JWT in `MYTHIC_API_TOKEN`:** accepted for API compatibility, but JWTs are not server-bound to an operation. Mythic platform permissions and scopes govern operation access.
 > - **Username/password mode:** call `mythic_login` (or configure `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`). Mythic platform permissions govern operation access, including multiple operations assigned to the user.
-> - `mythic_is_authenticated` validates credentials/API token via whoami and returns `authenticated` or `not authenticated` without leaking secrets. `mythic_get_current_user` reports the authenticated user's Mythic whoami details. `mythic_create_api_token` and `mythic_delete_api_token` forward requests to Mythic, which enforces operation, operator, and scope permissions.
+> - `mythic_is_authenticated` validates credentials/API token via whoami and returns `authenticated` or `not authenticated` without leaking secrets. `mythic_get_current_user` reports the authenticated user's Mythic whoami details. `mythic_get_operations` is read-only and lists operations visible to the authenticated session; Mythic filters rows and fields by permission (non-admin sessions may see only their current operation). `mythic_create_api_token` and `mythic_delete_api_token` forward requests to Mythic, which enforces operation, operator, and scope permissions.
 > - In token mode, `mythic_logout` and `mythic_refresh_token` are unsupported; rotate the token in Mythic and restart the server.
 
 > Tool descriptions mirror Mythic MCP Server metadata. Call MCP `tools/list` for the live JSON Schema if exact schema validation is needed. See [SKILL.md](../../SKILL.md) for operating rules.
@@ -46,6 +46,14 @@ _No parameters._
 ## `mythic_get_current_user`
 
 Get information about the current authenticated user from Mythic.
+
+_No parameters._
+
+---
+
+## `mythic_get_operations`
+
+List Mythic operations visible to the authenticated session (read-only). Mythic enforces operation permissions and filters returned rows and fields.
 
 _No parameters._
 

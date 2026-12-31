@@ -59,5 +59,5 @@ After restarting Claude Desktop, open a new conversation and ask:
 
 > *"List the available Mythic tools"*
 
-Claude should respond with the full tool catalog — 118 tools across 17
+Claude should respond with the full tool catalog — 119 tools across 17
 categories.

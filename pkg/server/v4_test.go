@@ -873,3 +873,45 @@ func TestProcessHandlersWorkWithoutCurrentOperation(t *testing.T) {
 
 	assert.Equal(t, 0, whoamiCalls, "process list queries must not require a current operation")
 }
+
+func TestHandleGetOperationsReturnsMythicVisibleRows(t *testing.T) {
+	s, requests := newMockServer(t, func(t *testing.T, req capturedGQLRequest) interface{} {
+		if !strings.Contains(req.Query, "operation(order_by: {id: desc})") {
+			t.Fatalf("unexpected query: %s", req.Query)
+		}
+		assert.NotContains(t, req.Variables, "operation_id")
+		assert.NotContains(t, strings.ToLower(req.Query), "mutation")
+		return map[string]interface{}{
+			"operation": []interface{}{
+				map[string]interface{}{
+					"id": 42, "name": "OPS_A", "complete": false,
+					"banner_text": "A", "banner_color": "#111111", "admin_id": 11,
+					"admin": map[string]interface{}{"id": 11, "username": "claude", "admin": false},
+				},
+				map[string]interface{}{
+					"id": 43, "name": "OPS_B", "complete": true,
+					"banner_text": "B", "banner_color": "#222222", "admin_id": 12,
+					"admin": map[string]interface{}{"id": 12, "username": "bob", "admin": true},
+				},
+			},
+		}
+	})
+
+	res, meta, err := s.handleGetOperations(context.Background(), nil, getOperationsArgs{})
+	require.NoError(t, err)
+	require.NotNil(t, res)
+	m := meta.(map[string]any)
+	assert.Equal(t, 2, m["count"])
+	operations := m["items"].([]*types.Operation)
+	require.Len(t, operations, 2)
+	assert.Equal(t, 42, operations[0].ID)
+	assert.Equal(t, "OPS_A", operations[0].Name)
+	assert.Equal(t, 43, operations[1].ID)
+	assert.Equal(t, "OPS_B", operations[1].Name)
+	assert.True(t, operations[1].Complete)
+	text := res.Content[0].(*mcp.TextContent).Text
+	assert.Contains(t, text, "Operations accessible to the authenticated session (2 total):")
+	assert.Contains(t, text, "OPS_B")
+	require.Len(t, *requests, 1)
+	assert.Empty(t, findRequests(*requests, "whoami"))
+}

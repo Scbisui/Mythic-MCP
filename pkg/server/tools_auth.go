@@ -37,6 +37,12 @@ func (s *Server) registerAuthTools() {
 		Description: "Get information about the current authenticated user from Mythic.",
 	}, s.handleGetCurrentUser)
 
+	// mythic_get_operations - List operations visible to the authenticated session
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "mythic_get_operations",
+		Description: "List Mythic operations visible to the authenticated session (read-only). Mythic enforces operation permissions and filters returned rows and fields.",
+	}, s.handleGetOperations)
+
 	// mythic_create_api_token - Generate API token
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_create_api_token",
@@ -71,6 +77,8 @@ type logoutArgs struct{}
 type isAuthenticatedArgs struct{}
 
 type getCurrentUserArgs struct{}
+
+type getOperationsArgs struct{}
 
 type createAPITokenArgs struct {
 	Scopes      []string `json:"scopes,omitempty" jsonschema:"API token scopes required by Mythic 4 (e.g. ['task.read','callback.read'], ['task.*'], or ['*']). Defaults to ['*'] when omitted; '*' and wildcard scopes grant broad access."`
@@ -204,6 +212,28 @@ func (s *Server) handleGetCurrentUser(ctx context.Context, req *mcp.CallToolRequ
 			},
 		},
 	}, operator, nil
+}
+
+// handleGetOperations lists operations visible to the authenticated session.
+// Mythic enforces operation permissions and filters returned rows and fields.
+func (s *Server) handleGetOperations(ctx context.Context, req *mcp.CallToolRequest, args getOperationsArgs) (*mcp.CallToolResult, any, error) {
+	operations, err := s.mythicClient.GetOperations(ctx)
+	if err != nil {
+		return nil, nil, translateError(err)
+	}
+
+	data, err := json.MarshalIndent(operations, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{
+			&mcp.TextContent{
+				Text: fmt.Sprintf("Operations accessible to the authenticated session (%d total):\n\n%s", len(operations), string(data)),
+			},
+		},
+	}, wrapList(operations), nil
 }
 
 // handleCreateAPIToken creates a new API token. Mythic enforces operation and

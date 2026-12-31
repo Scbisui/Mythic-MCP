@@ -55,7 +55,7 @@ type Category struct {
 // ---------------------------------------------------------------------------
 
 var fileMeta = map[string]struct{ title, desc string }{
-	"tools_auth":                  {"Authentication", "Login, logout, API token lifecycle, session management."},
+	"tools_auth":                  {"Authentication", "Login, logout, API token lifecycle, session management, and accessible operation discovery."},
 	"tools_bulk":                  {"Bulk Operations", "Bulk tasking, batch task retrieval, and task search."},
 	"tools_callbacks":             {"Callbacks", "Active agent sessions — list, update, P2P edges, tokens."},
 	"tools_tasks":                 {"Tasks & Responses", "Issue commands to agents, read output, wait for completion, OPSEC bypass."},
@@ -81,7 +81,7 @@ var categoryNotes = map[string]string{
     - **API token mode (` + "`MYTHIC_API_TOKEN=mtk_…`" + `):** token-only; no ` + "`mythic_login`" + ` is needed or allowed. Mythic 4 API tokens are bound to one operation by the Mythic server, and Mythic platform permissions and scopes are the sole authority for operation access.
     - **JWT in ` + "`MYTHIC_API_TOKEN`" + `:** accepted for API compatibility; operation access is governed by the authenticated identity's Mythic permissions.
     - **Username/password mode:** call ` + "`mythic_login`" + ` (or configure ` + "`MYTHIC_USERNAME`" + `/` + "`MYTHIC_PASSWORD`" + `). Operation access is governed by the authenticated operator's Mythic permissions, including multiple operations assigned to the user.
-    - ` + "`mythic_is_authenticated`" + ` validates credentials/API token via whoami and returns ` + "`authenticated`" + ` or ` + "`not authenticated`" + ` without leaking secrets. ` + "`mythic_get_current_user`" + ` reports the authenticated user's Mythic whoami details. The MCP server forwards requests and optional ` + "`operation_id`" + ` values to Mythic, which enforces access; it does not pin, filter, or reject operations locally. ` + "`mythic_create_api_token`" + ` and ` + "`mythic_delete_api_token`" + ` forward requests to Mythic, which enforces operation, operator, and scope permissions.
+    - ` + "`mythic_is_authenticated`" + ` validates credentials/API token via whoami and returns ` + "`authenticated`" + ` or ` + "`not authenticated`" + ` without leaking secrets. ` + "`mythic_get_current_user`" + ` reports the authenticated user's Mythic whoami details. The MCP server forwards requests and optional ` + "`operation_id`" + ` values to Mythic, which enforces access; it does not pin, filter, or reject operations locally. ` + "`mythic_get_operations`" + ` is read-only and lists operations visible to the authenticated session; Mythic filters rows and fields according to platform permissions (non-admin sessions may see only their current operation). ` + "`mythic_create_api_token`" + ` and ` + "`mythic_delete_api_token`" + ` forward requests to Mythic, which enforces operation, operator, and scope permissions.
     - In token mode, ` + "`mythic_login`" + `, ` + "`mythic_logout`" + `, and ` + "`mythic_refresh_token`" + ` are unsupported; rotate the token in Mythic and restart the server.`,
 	"tools_files": "!!! note \"Download behavior\"\n" +
 		"    When file vending is enabled (`FILE_VENDING_ENABLED=true`, the default),\n" +

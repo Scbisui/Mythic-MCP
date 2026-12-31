@@ -5,7 +5,7 @@ description: Operate Mythic v4 through the Mythic MCP Server - callbacks, tasks,
 
 # Mythic MCP (Platform-Managed Operation Access)
 
-This skill guides external agents (for example ARTEX) using the Mythic MCP Server. The server exposes **118 tools in 17 categories** for Mythic v4. Operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding. The MCP server forwards requests and optional `operation_id` arguments to Mythic and does not pin, filter, or reject operations locally. API tokens are bound by Mythic to one operation; password/JWT users may access multiple operations assigned to their Mythic account.
+This skill guides external agents (for example ARTEX) using the Mythic MCP Server. The server exposes **119 tools in 17 categories** for Mythic v4. Operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding. The MCP server forwards requests and optional `operation_id` arguments to Mythic and does not pin, filter, or reject operations locally. API tokens are bound by Mythic to one operation; password/JWT users may access multiple operations assigned to their Mythic account.
 
 Use this skill when the task involves Mythic callbacks, tasking, payloads, files, credentials, artifacts, hosts, processes, tags, C2 profiles, MITRE ATT&CK mapping, documentation, or operation administration through the MCP tools.
 
@@ -27,7 +27,7 @@ Use this skill when the task involves Mythic callbacks, tasking, payloads, files
 - **No auth shortcuts.** Token mode requires no `mythic_login` and rejects `mythic_login`, `mythic_logout`, and `mythic_refresh_token`. Do not try to work around this.
 - **Use returned IDs.** Callback and task tool arguments use display IDs, not internal database IDs. Prefer IDs returned by the latest tool result.
 - **Decode task output.** `mythic_get_task_output` returns MIME-linewrapped Base64 in `response_text` (with `response_raw` null). Decode it before reading.
-- **Unavailable by design.** There are no tools for operation/operator management, global C2 listener start/stop, or C2 profile container output. Do not attempt to emulate or bypass these through other tools.
+- **Unavailable by design.** Read-only `mythic_get_operations` is available to list operations visible to the authenticated session (Mythic enforces row/field permissions; non-admin sessions may see only their current operation). There are no tools for operation creation/updates/switching, operator administration, global C2 listener start/stop, or C2 profile container output. Do not attempt to emulate or bypass these through other tools.
 
 ## Session preflight
 
@@ -38,10 +38,11 @@ Run this before any operational work:
    - `not authenticated` means credentials/token are invalid, expired, revoked, or cannot be verified via whoami. Report to the operator; do not loop retries.
 2. Call `mythic_get_current_user` with `{}`.
    - Confirm the returned user and operation details are appropriate for the operator-approved work. This tool reports the authenticated user's Mythic whoami details.
-3. If unauthenticated:
+3. Optionally call `mythic_get_operations {}` to inspect operations visible to the session. Mythic filters rows/fields by permission; non-admin sessions may see only their current operation. Never use it to probe or switch operations.
+4. If unauthenticated:
    - **Token mode (`MYTHIC_API_TOKEN` configured):** do not call `mythic_login`. Ask the operator to rotate the token and restart the MCP server.
    - **Username/password mode:** call `mythic_login {"username": "...", "password": "..."}` once with operator-provided credentials, then re-run step 1. Never print the password.
-4. If any call returns `permission denied` or an operation/scope error, stop and report it. Do not retry against another operation or attempt to change the server's operation.
+5. If any call returns `permission denied` or an operation/scope error, stop and report it. Do not retry against another operation or attempt to change the server's operation.
 
 ## Core task workflow
 
@@ -60,7 +61,7 @@ Full playbooks: [references/workflows.md](references/workflows.md).
 
 | Category | Reference | Use for |
 |---|---|---|
-| Authentication | [references/tools/authentication.md](references/tools/authentication.md) | Session status, current user, API token lifecycle |
+| Authentication | [references/tools/authentication.md](references/tools/authentication.md) | Session status, current user, visible operations, API token lifecycle |
 | Bulk operations | [references/tools/bulk-operations.md](references/tools/bulk-operations.md) | Bulk tasking, batch task retrieval, task search |
 | C2 profiles | [references/tools/c2-profiles.md](references/tools/c2-profiles.md) | Profile definitions, instances, IOCs, sample messages |
 | Callbacks | [references/tools/callbacks.md](references/tools/callbacks.md) | Callback inventory, loaded commands, config, tokens, edges |
@@ -85,7 +86,7 @@ Full playbooks: [references/workflows.md](references/workflows.md).
 - [references/conventions.md](references/conventions.md) — result shapes, IDs, task semantics, command params, manual script.
 - [references/workflows.md](references/workflows.md) — numbered operational playbooks.
 - [references/troubleshooting.md](references/troubleshooting.md) — symptom → cause → action.
-- [references/tool-index.md](references/tool-index.md) — all 118 tools by category.
+- [references/tool-index.md](references/tool-index.md) — all 119 tools by category.
 - Load an individual `references/tools/<category>.md` only when you need exact parameters for that category. For live JSON Schema, call MCP `tools/list`.
 
 ## Response conventions summary
@@ -137,7 +138,7 @@ Before calling any tool marked **[CONFIRM]** in [references/workflows.md](refere
 - Reissuing a task without operator approval; `mythic_reissue_task` / `mythic_reissue_task_with_handler` create a new task.
 - Calling `mythic_login`/`mythic_logout`/`mythic_refresh_token` in token mode.
 - Using `payload_uuid` with `mythic_get_payload_commands`, which takes integer `payload_id`.
-- Expecting global C2 listener control or operation/operator administration tools; they do not exist.
+- Expecting global C2 listener control or operation/operator administration tools; only read-only `mythic_get_operations` exists, and Mythic may return only the current operation.
 
 ## Manual JSON helper pointer
 

@@ -27,13 +27,13 @@ Do not load every tool page at once unless the task requires a broad tool audit.
 | [Conventions](conventions.md) | MCP result shape, `{items, count}` lists, error classes, display vs internal IDs, task statuses/wait/output/bulk semantics, command `params`, manual JSON helper |
 | [Workflows](workflows.md) | Session preflight, tasking/output, script-only/cross-type/bulk tasking, inventory, payload/C2 lifecycle, evidence/tagging, docs lookup, API token lifecycle, safe manual testing |
 | [Troubleshooting](troubleshooting.md) | Authentication/scope/operation errors, not found, token-mode rejections, empty lists, task timeouts/output decoding, unavailable tools, docs server, bulk partial failures, large output, manual script issues |
-| [Tool index](tool-index.md) | All 118 tools across 17 categories with direct links to category pages |
+| [Tool index](tool-index.md) | All 119 tools across 17 categories with direct links to category pages |
 
 ## Tool category references
 
 | Category | Tools | Reference |
 |---|:---:|---|
-| Authentication | 7 | [tools/authentication.md](tools/authentication.md) |
+| Authentication | 8 | [tools/authentication.md](tools/authentication.md) |
 | Bulk operations | 3 | [tools/bulk-operations.md](tools/bulk-operations.md) |
 | C2 profiles | 7 | [tools/c2-profiles.md](tools/c2-profiles.md) |
 | Callbacks | 11 | [tools/callbacks.md](tools/callbacks.md) |
@@ -56,4 +56,4 @@ Do not load every tool page at once unless the task requires a broad tool audit.
 - Operate only within the operator-approved Mythic operation scope; operation access is enforced by Mythic platform permissions, scopes, and API token binding.
 - Never attempt to switch operations or probe IDs outside the approved scope.
 - Never expose secrets (API tokens, passwords, credential values, signed download URLs) in responses or logs.
-- Tool availability is limited to the catalog in [tool-index.md](tool-index.md); operation/operator management and global C2 listener start/stop/profile-output tools do not exist.
+- Tool availability is limited to the catalog in [tool-index.md](tool-index.md); read-only `mythic_get_operations` exists, while operation create/update/switch, operator management, and global C2 listener start/stop/profile-output tools do not exist.

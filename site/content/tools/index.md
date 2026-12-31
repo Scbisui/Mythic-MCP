@@ -1,6 +1,6 @@
 # Tool Reference
 
-The Mythic MCP Server exposes **118 tools** across **17 categories**.
+The Mythic MCP Server exposes **119 tools** across **17 categories**.
 Each tool has a stable name, a description the AI reads to decide when
 to use it, and a typed parameter schema.
 
@@ -12,7 +12,7 @@ to use it, and a typed parameter schema.
 
 | Category | Tools | Description |
 |----------|:-----:|-------------|
-| [Authentication](authentication.md) | 7 | Login, logout, API token lifecycle, session management. |
+| [Authentication](authentication.md) | 8 | Login, logout, API token lifecycle, session management, and accessible operation discovery. |
 | [Bulk Operations](bulk-operations.md) | 3 | Bulk tasking, batch task retrieval, and task search. |
 | [C2 Profiles](c2-profiles.md) | 7 | C2 profile definitions, instances, IOCs, sample messages, and configuration discovery. |
 | [Callbacks](callbacks.md) | 11 | Active agent sessions — list, update, P2P edges, tokens. |

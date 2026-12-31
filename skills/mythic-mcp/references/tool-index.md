@@ -1,12 +1,12 @@
 # Tool Index
 
-The Mythic MCP Server exposes **118 tools** across **17 categories**. Each category has a reference page under `tools/` with full tool descriptions and parameter schemas.
+The Mythic MCP Server exposes **119 tools** across **17 categories**. Each category has a reference page under `tools/` with full tool descriptions and parameter schemas.
 
 > Tool descriptions mirror Mythic MCP Server metadata. Call MCP `tools/list` for the live JSON Schema if exact schema validation is needed. See [SKILL.md](../SKILL.md) for operating rules.
 
 ## Scope and availability
 
-- Operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding; API tokens are bound to one operation and password/JWT users may access multiple assigned operations. There are no operation/operator administration or global C2 listener tools.
+- Operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding; API tokens are bound to one operation and password/JWT users may access multiple assigned operations. Read-only `mythic_get_operations` lists operations visible to the session; Mythic filters rows/fields and non-admin sessions may see only their current operation. There are no operation create/update/switch, operator administration, or global C2 listener tools.
 - Authentication and current-user tools, including `mythic_get_current_user`, are covered in [tools/authentication.md](tools/authentication.md).
 - Read [SKILL.md](../SKILL.md) before operating on a live Mythic server.
 
@@ -14,7 +14,7 @@ The Mythic MCP Server exposes **118 tools** across **17 categories**. Each categ
 
 | Category | Tools | Description |
 |----------|:-----:|-------------|
-| [Authentication](tools/authentication.md) | 7 | Login, logout, API token lifecycle, session management. |
+| [Authentication](tools/authentication.md) | 8 | Login, logout, API token lifecycle, session management, accessible operation discovery. |
 | [Bulk Operations](tools/bulk-operations.md) | 3 | Bulk tasking, batch task retrieval, and task search. |
 | [C2 Profiles](tools/c2-profiles.md) | 7 | C2 profile definitions, instances, IOCs, sample messages, and configuration discovery. |
 | [Callbacks](tools/callbacks.md) | 11 | Active agent sessions — list, update, P2P edges, tokens. |
@@ -34,12 +34,13 @@ The Mythic MCP Server exposes **118 tools** across **17 categories**. Each categ
 
 ## Tools by category
 
-### Authentication ([authentication.md](tools/authentication.md)) — 7 tools
+### Authentication ([authentication.md](tools/authentication.md)) — 8 tools
 
 - `mythic_login`
 - `mythic_logout`
 - `mythic_is_authenticated`
 - `mythic_get_current_user`
+- `mythic_get_operations`
 - `mythic_create_api_token`
 - `mythic_delete_api_token`
 - `mythic_refresh_token`

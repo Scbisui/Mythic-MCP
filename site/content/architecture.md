@@ -16,7 +16,7 @@ flowchart TB
 
     subgraph mcp_server ["Mythic MCP Server (Go)"]
         transport["Transport Layer<br/>stdio · Streamable HTTP"]
-        router["Tool Router<br/>118 tools, 17 categories"]
+        router["Tool Router<br/>119 tools, 17 categories"]
         sdk["Mythic Go SDK"]
     end
 
@@ -141,9 +141,11 @@ expected-operation lock, a current-operation pin, or local result filtering:
   logins clear credentials instead of retrying silently.
   `mythic_is_authenticated` revalidates with a fresh upstream whoami while
   honoring logout state and does not require a current operation.
-- Operation management, operator administration, and global C2 listener
-  control tools are not exposed by this server (the catalog is 118 tools
-  across 17 categories).
+- Read-only `mythic_get_operations` lists operations visible to the
+  authenticated session; Mythic enforces permissions and filters returned
+  rows/fields. Operation management, operator administration, operation
+  switching, and global C2 listener control tools are not exposed by this
+  server (the catalog is 119 tools across 17 categories).
 
 ## Project Layout
 

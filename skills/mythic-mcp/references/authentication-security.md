@@ -77,6 +77,7 @@ Mythic 4 API tokens carry scopes such as `callback.read`, `task.read`, `task.wri
 | `mythic_refresh_token` | Rejected in token mode (`refresh is not supported for API tokens`). In password mode, refreshes the JWT; a failure clears authentication. |
 | `mythic_is_authenticated` | Validates credentials/token via fresh `whoami`, respecting logout state. Returns text `authenticated` / `not authenticated` and structured `{"authenticated": bool}`; never leaks secrets and does not return an error just because auth is invalid. Does not require a current operation. |
 | `mythic_get_current_user` | Returns current operator details from Mythic whoami. |
+| `mythic_get_operations` | Read-only list of operations visible to the authenticated session; Mythic filters rows and fields by permission (non-admin sessions may see only their current operation). |
 | `mythic_create_api_token` | Creates a Mythic 4 API token; operation, operator, and scope permissions are enforced by Mythic. See rules below. |
 | `mythic_delete_api_token` | Deletes a token by ID; authorization is enforced by Mythic. See rules below. |
 
@@ -103,7 +104,8 @@ Operation access is managed by the Mythic C2 server through platform permissions
 - **No local filtering:** Result rows and objects are returned as provided by Mythic; the MCP server does not filter or reject them based on a locally resolved operation.
 - **Logout semantics:** Password-mode logout clears session state and credentials atomically. Token-mode logout is unsupported, so the API token session remains active.
 - **Global read-only metadata:** C2 profile definitions/parameters, commands, payload types/build parameters, and MITRE ATT&CK definitions are shared server-wide metadata. They are exposed read-only. C2 profile `running` state is visible but global listener control/output is not exposed.
-- **Intentional omissions:** The server does not expose operation management, operator administration, global settings, event logs, or global C2 listener start/stop/output. Examples of removed/absent tools include `mythic_get_operations`, `mythic_set_current_operation`, `mythic_get_operators`, `mythic_start_c2_profile`, `mythic_stop_c2_profile`, and `mythic_get_c2_profile_output`.
+- **Read-only operation discovery:** `mythic_get_operations` returns operations as filtered by Mythic permissions; the MCP server neither widens nor narrows the result locally.
+- **Intentional omissions:** The server does not expose operation creation/updates/switching, operator administration, global settings, event logs, or global C2 listener start/stop/output. Examples of removed/absent tools include `mythic_set_current_operation`, `mythic_get_operators`, `mythic_start_c2_profile`, `mythic_stop_c2_profile`, and `mythic_get_c2_profile_output`.
 
 Do not attempt to bypass access controls: no operation switching, no probing other operation IDs, no calls to removed tools, no attempts to read data outside the operator-approved scope via other list/filter tools, and no retry loops after a permission error.
 

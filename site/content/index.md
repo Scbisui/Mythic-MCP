@@ -21,7 +21,7 @@ with operation access governed by the Mythic C2 server.
 
 <div class="stats" markdown>
 <div class="stat-card" markdown>
-<div class="number">118</div>
+<div class="number">119</div>
 <div class="label">MCP Tools</div>
 </div>
 <div class="stat-card" markdown>
@@ -89,7 +89,7 @@ results the AI can reason about.
 
 | Category | Tools | Description |
 |----------|:-----:|-------------|
-| [Authentication](tools/authentication.md) | 7 | Login, logout, API tokens, session management |
+| [Authentication](tools/authentication.md) | 8 | Login, logout, API tokens, session management, accessible operation discovery |
 | [Bulk Operations](tools/bulk-operations.md) | 3 | Bulk tasking, batch retrieval, task search |
 | [Callbacks](tools/callbacks.md) | 11 | Active agent sessions, P2P edges, tokens |
 | [Tasks & Responses](tools/tasks.md) | 19 | Issue commands, read output, OPSEC bypass |

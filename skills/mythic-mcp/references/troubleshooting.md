@@ -76,10 +76,11 @@ Symptom → likely cause → action guide for the Mythic MCP Server. Stay within
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| Client cannot find operation/operator tools (`mythic_get_operations`, `mythic_set_current_operation`, `mythic_get_operators`, etc.) | Intentionally removed; the server catalog does not administer operations/operators/global settings | Do not attempt to emulate or bypass with other tools. Ask the operator to perform operation/operator administration in Mythic. |
+| Client cannot find operation/operator administration tools (`mythic_set_current_operation`, `mythic_get_operators`, etc.) | Intentionally removed; only read-only `mythic_get_operations` remains, listing operations Mythic permits the session to see | Do not attempt to emulate or bypass with other tools. Ask the operator to perform operation/operator administration in Mythic. |
+| `mythic_get_operations` returns only one operation for a multi-operation user | Mythic row-level permissions can restrict non-admin sessions to their current operation or filter nested fields | Expected Mythic-enforced behavior; the MCP server does not filter or widen results. Use current-user/operation context and report if access appears wrong. |
 | Client cannot find cross-operation list tools (`mythic_get_credentials_by_operation`, `mythic_get_artifacts_by_operation`, `mythic_get_attacks_by_operation`, `mythic_get_tags_by_operation`, etc.) | Intentionally removed; use the standard tools (pass optional `operation_id` where supported); access is enforced by Mythic | Use the standard tools; never probe IDs outside the approved scope. |
 | Client cannot find global C2 listener controls (`mythic_start_c2_profile`, `mythic_stop_c2_profile`, `mythic_get_c2_profile_output`) | Intentionally removed (global listener state affects all operations) | Use `mythic_get_c2_profiles`/`mythic_get_c2_profile` only to inspect definitions/configuration/running state; ask the operator to start/stop listeners or view output in Mythic. |
-| Unknown tool/JSON-RPC method error for a tool named in older docs | Tool was removed or renamed; live catalog has 118 tools | Call MCP `tools/list` or consult [tool-index.md](tool-index.md). Do not call removed endpoints directly. |
+| Unknown tool/JSON-RPC method error for a tool named in older docs | Tool was removed or renamed; live catalog has 119 tools | Call MCP `tools/list` or consult [tool-index.md](tool-index.md). Do not call removed endpoints directly. |
 
 ## Documentation server unreachable
 

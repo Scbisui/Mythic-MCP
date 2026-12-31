@@ -153,14 +153,15 @@ func TestRegisteredToolCountAndRemovedToolsAbsent(t *testing.T) {
 	cs := startMCPSession(t, ctx, srv)
 	list, err := cs.ListTools(ctx, nil)
 	require.NoError(t, err)
-	assert.Len(t, list.Tools, 118, "registered tool count must match generated docs")
+	assert.Len(t, list.Tools, 119, "registered tool count must match generated docs")
 
 	registered := make(map[string]bool, len(list.Tools))
 	for _, tool := range list.Tools {
 		registered[tool.Name] = true
 	}
+	assert.True(t, registered["mythic_get_operations"], "read-only mythic_get_operations tool must be registered")
 	for _, removed := range []string{
-		"mythic_get_operations", "mythic_get_operation", "mythic_create_operation",
+		"mythic_get_operation", "mythic_create_operation",
 		"mythic_update_operation", "mythic_set_current_operation", "mythic_get_current_operation",
 		"mythic_get_operation_operators", "mythic_create_event_log", "mythic_get_event_log",
 		"mythic_get_global_settings", "mythic_update_global_settings",

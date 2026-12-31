@@ -25,7 +25,7 @@
 
 ---
 
-**118 tools · 17 categories · Go · Mythic ≥ 4.0.0**
+**119 tools · 17 categories · Go · Mythic ≥ 4.0.0**
 
 Mythic MCP Server exposes Mythic C2 capabilities as structured [Model Context Protocol](https://modelcontextprotocol.io) tools. Connect it to Claude, ChatGPT, or any MCP client and operate Mythic through natural language; operation access is enforced by the Mythic C2 server's platform permissions, scopes, and API token operation binding, not by the MCP server.
 
@@ -194,7 +194,7 @@ flowchart LR
         CL["Claude / ChatGPT"]
     end
     subgraph Server["Mythic MCP Server"]
-        T["`118 Tools
+        T["`119 Tools
 17 Categories`"]
     end
     subgraph Mythic["Mythic C2 Framework"]
