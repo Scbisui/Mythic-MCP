@@ -1,6 +1,12 @@
 # Configuration
 
-All configuration is via **environment variables**. No config files needed.
+All configuration is via **environment variables**. No config files are
+required by the server itself.
+
+For Docker Compose deployments, copy `.env.example` to `.env` in the repository
+root and configure the values there; `docker compose` loads `.env`
+automatically and passes the variables into the container. Direct or stdio
+runs can set the same variables in the process environment.
 
 ## Required
 
@@ -64,6 +70,15 @@ MYTHIC_URL=https://mythic.lab:7443
 MYTHIC_API_TOKEN=mtk_…                  # Mythic 4 API token (bound to one operation by Mythic)
 ```
 
+For Streamable HTTP deployments that should authenticate each MCP client with
+its own Mythic API token:
+
+```bash
+MYTHIC_URL=https://mythic.lab:7443
+MCP_TRANSPORT=http
+MCP_HTTP_AUTH_MODE=mythic-token         # clients send Authorization: Bearer mtk_…
+```
+
 ## Optional — Transport
 
 | Variable | Default | Description |
@@ -71,10 +86,39 @@ MYTHIC_API_TOKEN=mtk_…                  # Mythic 4 API token (bound to one ope
 | `MCP_TRANSPORT` | `http` | `http` (Streamable HTTP) or `stdio` |
 | `MCP_HTTP_PORT` | `3333` | Port for Streamable HTTP mode |
 | `MCP_HTTP_ADDR` | `0.0.0.0:<MCP_HTTP_PORT>` | Full listen address for Streamable HTTP mode; overrides `MCP_HTTP_PORT` when set |
+| `MCP_HTTP_AUTH_MODE` | `none` | MCP HTTP endpoint authentication: `none` or `mythic-token`. See [MCP HTTP authentication](#mcp-http-authentication). HTTP transport only. |
 
 In Streamable HTTP mode the server exposes the MCP endpoint at `/mcp`, a
 health check at `/healthz`, and (when file vending is enabled) one-time
 downloads at `/download/{file_id}?token=...`.
+
+### MCP HTTP authentication
+
+By default (`MCP_HTTP_AUTH_MODE=none`), `/mcp` has no HTTP authentication;
+protect it with network controls or enable `mythic-token` mode.
+
+Set `MCP_HTTP_AUTH_MODE=mythic-token` to require every MCP HTTP request to send
+the client's own Mythic API token:
+
+```http
+Authorization: Bearer mtk_…
+```
+
+Configure this header in your MCP client's Streamable HTTP settings. In
+`mythic-token` mode:
+
+- Missing, malformed, invalid, or revoked tokens receive HTTP `401`.
+- Each request's token is validated with Mythic `whoami`; revoking a token in
+  Mythic stops both new and existing MCP sessions.
+- Each token gets an isolated Mythic client/MCP server, and a session created
+  with one token cannot be used with another token (`403`).
+- Server-level `MYTHIC_API_TOKEN`, `MYTHIC_USERNAME`, and `MYTHIC_PASSWORD` are
+  not used for MCP requests, and there is no server-token fallback.
+- Auth tools behave as in token mode: `mythic_login`, `mythic_logout`, and
+  `mythic_refresh_token` are rejected.
+- Only Streamable HTTP supports this mode (`MCP_TRANSPORT=http`). `/healthz`
+  remains unauthenticated, and `/download/{file_id}?token=...` keeps its
+  one-time URL token protection.
 
 ## Optional — Server
 

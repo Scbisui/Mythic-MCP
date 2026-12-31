@@ -15,15 +15,24 @@ import (
 
 // Server is the main MCP server wrapping Mythic SDK
 type Server struct {
-	config       *config.Config
-	mcpServer    *mcp.Server
-	mythicClient *mythic.Client
-	fileStore    *filestore.FileStore
+	config        *config.Config
+	mcpServer     *mcp.Server
+	mythicClient  *mythic.Client
+	fileStore     *filestore.FileStore
+	ownsFileStore bool
 
 	// tokenAuthMode is true when the server was configured with
 	// MYTHIC_API_TOKEN. Username/password login is disabled in this mode and
 	// the API token is never cleared on logout.
 	tokenAuthMode bool
+
+	// httpAuthMode is the normalized MCP HTTP authentication mode.
+	httpAuthMode string
+
+	// tokenServers caches per-client-token servers for MCP HTTP
+	// mythic-token authentication. Keyed by SHA-256(token).
+	tokenServersMu sync.Mutex
+	tokenServers   map[string]*Server
 
 	// authMu serializes authentication state changes and credential use so a
 	// concurrent login/logout/refresh cannot expose half-updated auth state.
@@ -43,17 +52,35 @@ type Server struct {
 
 // NewServer creates a new MCP server with Mythic integration
 func NewServer(cfg *config.Config) (*Server, error) {
+	return newServer(cfg, nil, true)
+}
+
+func newServer(cfg *config.Config, sharedFileStore *filestore.FileStore, initFileStore bool) (*Server, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("config is required")
 	}
+	httpAuthMode, err := config.NormalizeHTTPAuthMode(cfg.HTTPAuthMode)
+	if err != nil {
+		return nil, err
+	}
 	logging.Configure(cfg.LogLevel)
 
-	// Create Mythic SDK client configuration
+	// Create Mythic SDK client configuration. In MCP HTTP mythic-token mode
+	// the base server is not exposed for MCP requests, and server-level
+	// credentials must never act as a fallback for client tokens.
+	mythicAPIToken := cfg.APIToken
+	mythicUsername := cfg.Username
+	mythicPassword := cfg.Password
+	if httpAuthMode == config.HTTPAuthModeMythicToken {
+		mythicAPIToken = ""
+		mythicUsername = ""
+		mythicPassword = ""
+	}
 	mythicConfig := &mythic.Config{
 		ServerURL:     cfg.MythicURL,
-		APIToken:      cfg.APIToken,
-		Username:      cfg.Username,
-		Password:      cfg.Password,
+		APIToken:      mythicAPIToken,
+		Username:      mythicUsername,
+		Password:      mythicPassword,
 		SSL:           cfg.SSL,
 		SkipTLSVerify: cfg.SkipTLSVerify,
 		Timeout:       cfg.Timeout,
@@ -75,25 +102,31 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		config:        cfg,
 		mcpServer:     mcpServer,
 		mythicClient:  mythicClient,
-		tokenAuthMode: strings.TrimSpace(cfg.APIToken) != "",
+		tokenAuthMode: strings.TrimSpace(mythicAPIToken) != "",
+		httpAuthMode:  httpAuthMode,
 	}
 
 	// Initialize file store for file vending
-	if cfg.FileVendingEnabled {
-		fsCfg := &filestore.Config{
-			Enabled:         true,
-			StoragePath:     cfg.FileStoragePath,
-			TokenExpiry:     cfg.FileTokenExpiry,
-			MaxFileSizeMB:   cfg.FileMaxSizeMB,
-			CleanupInterval: cfg.FileCleanupInterval,
-			BaseURL:         cfg.FileVendingBaseURL,
+	if initFileStore {
+		if cfg.FileVendingEnabled {
+			fsCfg := &filestore.Config{
+				Enabled:         true,
+				StoragePath:     cfg.FileStoragePath,
+				TokenExpiry:     cfg.FileTokenExpiry,
+				MaxFileSizeMB:   cfg.FileMaxSizeMB,
+				CleanupInterval: cfg.FileCleanupInterval,
+				BaseURL:         cfg.FileVendingBaseURL,
+			}
+			fs, err := filestore.New(fsCfg)
+			if err != nil {
+				logging.Warnf("Warning: failed to initialize file store: %v (file vending disabled)", err)
+			} else {
+				server.fileStore = fs
+				server.ownsFileStore = true
+			}
 		}
-		fs, err := filestore.New(fsCfg)
-		if err != nil {
-			logging.Warnf("Warning: failed to initialize file store: %v (file vending disabled)", err)
-		} else {
-			server.fileStore = fs
-		}
+	} else {
+		server.fileStore = sharedFileStore
 	}
 
 	// Register MCP tools
@@ -142,6 +175,9 @@ func (s *Server) Run(ctx context.Context, transport mcp.Transport) error {
 // AuthModeDescription returns a human-readable startup description of the
 // configured authentication mode. It never includes token or password values.
 func (s *Server) AuthModeDescription() string {
+	if s.httpAuthMode == config.HTTPAuthModeMythicToken {
+		return "MCP HTTP Bearer authentication (MCP_HTTP_AUTH_MODE=mythic-token) — clients must send Authorization: Bearer <Mythic API token>; server-level credentials are not used for MCP requests"
+	}
 	if s.tokenAuthMode {
 		return "API token authentication configured via MYTHIC_API_TOKEN (no mythic_login needed)"
 	}
@@ -150,7 +186,25 @@ func (s *Server) AuthModeDescription() string {
 
 // Close cleans up server resources
 func (s *Server) Close() error {
-	if s.fileStore != nil {
+	s.tokenServersMu.Lock()
+	tokenServers := make([]*Server, 0, len(s.tokenServers))
+	for _, child := range s.tokenServers {
+		tokenServers = append(tokenServers, child)
+	}
+	s.tokenServers = nil
+	s.tokenServersMu.Unlock()
+
+	firstErr := s.closeSelf()
+	for _, child := range tokenServers {
+		if err := child.closeSelf(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func (s *Server) closeSelf() error {
+	if s.ownsFileStore && s.fileStore != nil {
 		s.fileStore.Close()
 	}
 	if s.mythicClient != nil {

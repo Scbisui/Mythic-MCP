@@ -1,6 +1,6 @@
 # Conventions
 
-How to read Mythic MCP tool results, choose IDs, interpret task semantics, format command parameters, and use the manual JSON helper.
+How to read Mythic MCP tool results, choose IDs, interpret task semantics, and format command parameters.
 
 ## MCP tool result shape
 
@@ -85,7 +85,6 @@ compact = "".join(response_text.split())
 decoded = base64.b64decode(compact + "=" * (-len(compact) % 4)).decode("utf-8", errors="replace")
 ```
 
-- The manual helper offers `--decode-response-text`, which recursively adds `response_text_decoded` beside each `response_text` (including line-wrapped Base64) while preserving the original.
 - Other response-oriented tools (`mythic_get_task_responses`, `mythic_get_callback_responses`, `mythic_get_latest_responses`, `mythic_search_responses`, `mythic_get_response`) may also expose `response_text` from Mythic; decode when it is Base64-encoded.
 
 ### Search and batch limits
@@ -132,48 +131,3 @@ Before tasking, inspect `mythic_get_loaded_commands {"callback_id": <display_id>
 4. Respect default limits and narrow filters; for large result sets, fetch a filtered subset or use summaries rather than dumping everything.
 5. When a result is empty, check for wrong filters, wrong ID type, wrong operation, or a limit of 0/default; do not widen beyond the operator-approved scope.
 6. Report `permission denied`, scope, and operation errors to the operator instead of retrying or probing.
-
-## Manual JSON helper (`local-test/scripts/call_mcp_tool.py`)
-
-Dependency-free Python 3.9+ helper that performs the MCP handshake and calls one tool, printing pretty-printed JSON to stdout; diagnostics/errors go to stderr. It exits `1` on failure, including JSON-RPC errors and tool results with `isError: true`. It never hardcodes or prints credentials.
-
-### HTTP (default)
-
-Default endpoint is `http://127.0.0.1:3333/mcp` (if a URL path is empty or `/`, `/mcp` is appended), default timeout 120 seconds, default protocol version `2024-11-05`.
-
-```bash
-# Preflight checks
-python3 local-test/scripts/call_mcp_tool.py --tool mythic_is_authenticated
-python3 local-test/scripts/call_mcp_tool.py --tool mythic_get_current_user
-
-# Tool arguments
-python3 local-test/scripts/call_mcp_tool.py --tool mythic_get_task_output \
-  --args '{"task_id": 42}' --decode-response-text
-
-# Arguments from a file or stdin
-python3 local-test/scripts/call_mcp_tool.py --tool mythic_get_task_output \
-  --args-file task.json --decode-response-text
-echo '{"task_id": 42}' | python3 local-test/scripts/call_mcp_tool.py \
-  --tool mythic_get_task_output --args-file -
-
-# Full MCP result (content + structuredContent + isError)
-python3 local-test/scripts/call_mcp_tool.py --tool mythic_get_all_callbacks --full-result
-```
-
-- By default the script prints `result.structuredContent` when present, otherwise the full result object.
-- `--decode-response-text` recursively decodes Base64/UTF-8 `response_text` fields (including MIME linewrapped Base64 with newlines) into sibling `response_text_decoded` fields, preserving the original base64 value.
-- `--args` and `--args-file` must contain a JSON object.
-
-### stdio
-
-```bash
-python3 local-test/scripts/call_mcp_tool.py --transport stdio \
-  --command "go run ./cmd/mythic-mcp" \
-  --tool mythic_get_all_callbacks
-```
-
-Run from the repository root (where `go.mod` lives) or pass a built binary via `--command`. The helper spawns the command with `MCP_TRANSPORT=stdio` while preserving other environment variables; server logs go to inherited stderr so stdout stays clean JSON.
-
-### Authentication and environment
-
-Auth and Mythic connection settings are configured on the MCP server side through environment variables (`MYTHIC_URL`, `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`, optional `MYTHIC_DOCS_URL`). They are never passed via tool arguments. For HTTP, set them for the server/container (for example `local-test/.env` with `docker compose`); for stdio, export them in the shell before running the helper and the spawned server inherits them. Never include secrets in command lines or args files.

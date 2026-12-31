@@ -3,7 +3,16 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 	"time"
+)
+
+const (
+	// HTTPAuthModeNone disables authentication on the MCP HTTP endpoint.
+	HTTPAuthModeNone = "none"
+	// HTTPAuthModeMythicToken requires clients to send a Mythic API token as a
+	// Bearer token on every MCP HTTP request.
+	HTTPAuthModeMythicToken = "mythic-token"
 )
 
 // Config holds the MCP server configuration
@@ -17,8 +26,9 @@ type Config struct {
 	SkipTLSVerify bool
 
 	// Server settings
-	LogLevel string
-	Timeout  time.Duration
+	LogLevel     string
+	Timeout      time.Duration
+	HTTPAuthMode string
 
 	// File vending settings
 	FileVendingEnabled  bool
@@ -40,6 +50,7 @@ func LoadFromEnv() (*Config, error) {
 		SkipTLSVerify: getEnvBool("MYTHIC_SKIP_TLS_VERIFY", false),
 		LogLevel:      getEnvString("LOG_LEVEL", "info"),
 		Timeout:       getEnvDuration("TIMEOUT", 30*time.Second),
+		HTTPAuthMode:  getEnvString("MCP_HTTP_AUTH_MODE", HTTPAuthModeNone),
 
 		// File vending defaults
 		FileVendingEnabled:  getEnvBool("FILE_VENDING_ENABLED", true),
@@ -50,11 +61,31 @@ func LoadFromEnv() (*Config, error) {
 		FileCleanupInterval: getEnvDuration("FILE_CLEANUP_INTERVAL", 60*time.Second),
 	}
 
+	mode, err := NormalizeHTTPAuthMode(cfg.HTTPAuthMode)
+	if err != nil {
+		return nil, err
+	}
+	cfg.HTTPAuthMode = mode
+
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 
 	return cfg, nil
+}
+
+// NormalizeHTTPAuthMode validates and normalizes the MCP HTTP auth mode.
+func NormalizeHTTPAuthMode(mode string) (string, error) {
+	normalized := strings.ToLower(strings.TrimSpace(mode))
+	if normalized == "" {
+		return HTTPAuthModeNone, nil
+	}
+	switch normalized {
+	case HTTPAuthModeNone, HTTPAuthModeMythicToken:
+		return normalized, nil
+	default:
+		return "", fmt.Errorf("MCP_HTTP_AUTH_MODE must be %q or %q, got %q", HTTPAuthModeNone, HTTPAuthModeMythicToken, mode)
+	}
 }
 
 // Validate checks that required configuration is present.
@@ -63,6 +94,9 @@ func LoadFromEnv() (*Config, error) {
 func (c *Config) Validate() error {
 	if c.MythicURL == "" {
 		return fmt.Errorf("MYTHIC_URL is required")
+	}
+	if _, err := NormalizeHTTPAuthMode(c.HTTPAuthMode); err != nil {
+		return err
 	}
 
 	return nil

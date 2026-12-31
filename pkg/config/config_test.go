@@ -20,6 +20,7 @@ func TestLoadFromEnv(t *testing.T) {
 		"MYTHIC_SKIP_TLS_VERIFY": os.Getenv("MYTHIC_SKIP_TLS_VERIFY"),
 		"LOG_LEVEL":              os.Getenv("LOG_LEVEL"),
 		"TIMEOUT":                os.Getenv("TIMEOUT"),
+		"MCP_HTTP_AUTH_MODE":     os.Getenv("MCP_HTTP_AUTH_MODE"),
 	}
 
 	// Restore environment after test
@@ -32,6 +33,7 @@ func TestLoadFromEnv(t *testing.T) {
 			}
 		}
 	}()
+	os.Unsetenv("MCP_HTTP_AUTH_MODE")
 
 	t.Run("ValidWithAPIToken", func(t *testing.T) {
 		os.Setenv("MYTHIC_URL", "https://mythic.example.com:7443")
@@ -49,6 +51,7 @@ func TestLoadFromEnv(t *testing.T) {
 		assert.False(t, cfg.SkipTLSVerify)           // default
 		assert.Equal(t, "info", cfg.LogLevel)        // default
 		assert.Equal(t, 30*time.Second, cfg.Timeout) // default
+		assert.Equal(t, HTTPAuthModeNone, cfg.HTTPAuthMode)
 	})
 
 	t.Run("ValidWithUsernamePassword", func(t *testing.T) {
@@ -103,6 +106,24 @@ func TestLoadFromEnv(t *testing.T) {
 		assert.Equal(t, "debug", cfg.LogLevel)
 		assert.Equal(t, 60*time.Second, cfg.Timeout)
 	})
+
+	t.Run("HTTPAuthModeMythicToken", func(t *testing.T) {
+		t.Setenv("MYTHIC_URL", "https://mythic.example.com:7443")
+		t.Setenv("MCP_HTTP_AUTH_MODE", " MyThIc-ToKeN ")
+
+		cfg, err := LoadFromEnv()
+		require.NoError(t, err)
+		assert.Equal(t, HTTPAuthModeMythicToken, cfg.HTTPAuthMode)
+	})
+
+	t.Run("InvalidHTTPAuthMode", func(t *testing.T) {
+		t.Setenv("MYTHIC_URL", "https://mythic.example.com:7443")
+		t.Setenv("MCP_HTTP_AUTH_MODE", "invalid")
+
+		_, err := LoadFromEnv()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "MCP_HTTP_AUTH_MODE")
+	})
 }
 
 func TestValidate(t *testing.T) {
@@ -148,5 +169,24 @@ func TestValidate(t *testing.T) {
 		}
 		err := cfg.Validate()
 		assert.NoError(t, err)
+	})
+
+	t.Run("HTTPAuthModeMythicToken", func(t *testing.T) {
+		cfg := &Config{
+			MythicURL:    "https://mythic.example.com:7443",
+			HTTPAuthMode: HTTPAuthModeMythicToken,
+		}
+		err := cfg.Validate()
+		assert.NoError(t, err)
+	})
+
+	t.Run("InvalidHTTPAuthMode", func(t *testing.T) {
+		cfg := &Config{
+			MythicURL:    "https://mythic.example.com:7443",
+			HTTPAuthMode: "invalid",
+		}
+		err := cfg.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "MCP_HTTP_AUTH_MODE")
 	})
 }

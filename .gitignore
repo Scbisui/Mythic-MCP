@@ -27,6 +27,9 @@ go.work.sum
 # env file
 .env
 
+# Local Docker Compose overrides
+docker-compose.override.yml
+
 # Editor/IDE
 # .idea/
 # .vscode/

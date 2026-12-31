@@ -10,27 +10,47 @@ go build -o mythic-mcp ./cmd/mythic-mcp
 
 ## Docker
 
-Build and run alongside your Mythic stack:
+Deploy the server with Docker Compose alongside your existing Mythic stack.
+The repository root includes `Dockerfile`, `docker-compose.yml`, and
+`.env.example`.
 
-```bash
-# Build the image (Dockerfile lives in local-test/)
-docker build -f local-test/Dockerfile -t mythic-mcp:latest .
+1. Ensure Docker Compose is installed and your Mythic stack is running on an
+   existing Docker network (default `mythic_default`; set
+   `MYTHIC_DOCKER_NETWORK` in `.env` if it has another name).
+2. Copy the environment template and edit it for your environment:
 
-# Run on the Mythic Docker network
-docker run -d \
-  --name mythic-mcp \
-  --restart unless-stopped \
-  --network mythic_default \
-  -p 3333:3333 \
-  -e MYTHIC_URL=https://mythic_nginx:7443 \
-  -e MYTHIC_API_TOKEN=mtk_your-api-token \
-  -e MCP_TRANSPORT=http \
-  -e MCP_HTTP_PORT=3333 \
-  -e MYTHIC_SKIP_TLS_VERIFY=true \
-  -e MYTHIC_DOCS_URL=http://mythic_documentation:8090 \
-  -e FILE_VENDING_BASE_URL=http://localhost:3333 \
-  mythic-mcp:latest
-```
+    ```bash
+    cp .env.example .env
+    ```
+
+3. At minimum set `MYTHIC_URL`. The recommended auth method is a Mythic 4 API
+   token:
+
+    ```dotenv
+    MYTHIC_URL=https://mythic_nginx:7443
+    MYTHIC_API_TOKEN=mtk_your-api-token
+    ```
+
+    All supported parameters — including `MCP_HTTP_PORT`,
+    `MCP_HTTP_AUTH_MODE`, `MYTHIC_DOCS_URL`, `FILE_VENDING_BASE_URL`, TLS
+    settings, and file-vending options — are configured in this `.env` file.
+    `docker compose` loads `.env` automatically from the repository root.
+
+    To require each MCP HTTP client to send its own Mythic API token, set
+    `MCP_HTTP_AUTH_MODE=mythic-token` in `.env`; clients must then send
+    `Authorization: Bearer mtk_…` on every `/mcp` request. The default
+    `none` leaves `/mcp` unauthenticated.
+
+4. Start the deployment:
+
+    ```bash
+    docker compose up --build -d
+    ```
+
+The MCP server is exposed at `http://127.0.0.1:3333/mcp`, with the health check
+at `http://127.0.0.1:3333/healthz` (replace `3333` when `MCP_HTTP_PORT` is
+changed). Use `docker compose logs -f` to view logs and `docker compose down`
+to stop the deployment.
 
 !!! tip "Recommended production auth"
     Use a Mythic 4 API token (`mtk_…`). Mythic binds API tokens to one
@@ -38,7 +58,16 @@ docker run -d \
     authority for operation access. Startup logs report either API token auth
     configured (no `mythic_login` needed) or unauthenticated credentials mode
     (`mythic_login` required). The MCP server forwards requests to Mythic and
-    does not enforce operation permissions locally.
+    does not enforce operation permissions locally. For HTTP deployments, also
+    consider `MCP_HTTP_AUTH_MODE=mythic-token` so each MCP client authenticates
+    with its own Mythic API token; in that mode server-level credentials are
+    not used for MCP requests. See
+    [Configuration](configuration.md#mcp-http-authentication).
+
+!!! note "File vending URL"
+    `FILE_VENDING_BASE_URL` must be reachable by the MCP client. The example
+    uses `http://localhost:3333` for clients on the Docker host; change it for
+    remote clients or reverse-proxy deployments.
 
 ## Verify
 
@@ -54,14 +83,4 @@ curl http://127.0.0.1:3333/healthz
 # {"status":"ok"}
 
 # Streamable HTTP MCP endpoint: http://127.0.0.1:3333/mcp
-```
-
-To verify a tool call over stdio (the helper performs the MCP
-initialize/initialized handshake):
-
-```bash
-MYTHIC_URL=https://mythic.lab:7443 \
-MYTHIC_API_TOKEN=mtk_your-api-token \
-  python3 local-test/scripts/call_mcp_tool.py \
-    --transport stdio --command ./mythic-mcp --tool mythic_is_authenticated
 ```

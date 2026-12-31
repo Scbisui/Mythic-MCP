@@ -44,7 +44,7 @@ The server supports two MCP transport modes:
 
 | Mode | Use Case | Config |
 |------|----------|--------|
-| **Streamable HTTP** (default) | Remote clients, Docker containers, shared access | `MCP_TRANSPORT=http MCP_HTTP_PORT=3333` (or `MCP_HTTP_ADDR`); MCP endpoint at `/mcp`, health at `/healthz`, download vending at `/download/` |
+| **Streamable HTTP** (default) | Remote clients, Docker containers, shared access | `MCP_TRANSPORT=http MCP_HTTP_PORT=3333` (or `MCP_HTTP_ADDR`); MCP endpoint at `/mcp`, health at `/healthz`, download vending at `/download/`; optional client auth via `MCP_HTTP_AUTH_MODE=mythic-token` |
 | **stdio** | Claude Desktop, local CLI tools | `MCP_TRANSPORT=stdio` |
 
 ## Tool Registration
@@ -119,6 +119,32 @@ without username/password. Operation access is managed by the Mythic C2 server
 are bound by Mythic to one operation; password/JWT users may access multiple
 assigned operations. The MCP server does not pin or filter operations locally.
 
+### MCP HTTP Client Authentication
+
+`MCP_HTTP_AUTH_MODE` authenticates MCP clients at the HTTP `/mcp` endpoint
+independently of the server-to-Mythic connection:
+
+| Mode | Behavior |
+|------|----------|
+| `none` (default) | `/mcp` accepts requests without an MCP-level credential; use network controls or `mythic-token` in shared environments |
+| `mythic-token` | Every `/mcp` request must include `Authorization: Bearer <Mythic API token>` |
+
+In `mythic-token` mode:
+
+- Each request's Bearer token is validated by Mythic `whoami`; missing,
+  invalid, or revoked tokens receive `401` and revocation also stops existing
+  sessions.
+- Each client token gets an isolated Mythic SDK client and MCP server; later
+  requests reuse that token's server, and a session created with one token is
+  rejected (`403`) if presented with another token.
+- Server-level `MYTHIC_API_TOKEN`, `MYTHIC_USERNAME`, and `MYTHIC_PASSWORD` are
+  not used for MCP requests; there is no server-credential fallback.
+- API-token auth tool restrictions still apply (`mythic_login`,
+  `mythic_logout`, and `mythic_refresh_token` are rejected).
+- The mode is available only with `MCP_TRANSPORT=http`. `/healthz` remains
+  unauthenticated, and `/download/{file_id}?token=...` retains one-time URL
+  token protection.
+
 ### Operation Access and Authorization
 
 Operation access is enforced by Mythic C2 platform permissions, scopes, and
@@ -151,11 +177,15 @@ expected-operation lock, a current-operation pin, or local result filtering:
 
 ```
 Mythic-MCP/
+├── Dockerfile            # Container image build
+├── docker-compose.yml    # Docker Compose deployment alongside Mythic
+├── .env.example          # Compose deployment environment template
 ├── cmd/mythic-mcp/       # Entrypoint
 ├── pkg/
 │   ├── config/           # Env-based configuration
 │   └── server/
 │       ├── server.go     # MCP server lifecycle
+│       ├── httpauth.go   # MCP HTTP Bearer token authentication
 │       ├── tools_*.go    # Tool registration + handlers (17 files)
 │       └── errors.go     # SDK → MCP error translation
 ├── tools/

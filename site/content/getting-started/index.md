@@ -22,6 +22,11 @@ your environment.
   for local development, CI, and password-mode E2E testing (E2E can also run
   with `MYTHIC_API_TOKEN`). Mythic platform permissions govern access,
   including multiple operations assigned to the user.
+- **MCP HTTP client authentication:** for Streamable HTTP deployments, set
+  `MCP_HTTP_AUTH_MODE=mythic-token` to require each client to send
+  `Authorization: Bearer mtk_…` on every `/mcp` request. The token is validated
+  with Mythic and used for that client's requests; server-level credentials
+  are not used for MCP requests in this mode.
 
 In all modes, the Mythic C2 server is the sole authority for which operations
 and rows a session can access. The MCP server forwards requests and optional
@@ -46,7 +51,8 @@ locally. See [Configuration](configuration.md) and
 
     ---
 
-    Run as a Streamable HTTP server in Docker alongside Mythic.
+    Run as a Streamable HTTP server in Docker alongside Mythic using
+    Docker Compose and `.env` configuration.
 
     [:octicons-arrow-right-24: Installation](installation.md)
 

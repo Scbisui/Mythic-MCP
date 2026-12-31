@@ -83,7 +83,7 @@ Full playbooks: [references/workflows.md](references/workflows.md).
 
 - [references/README.md](references/README.md) — index of all references and tool pages.
 - [references/authentication-security.md](references/authentication-security.md) — configuration, auth modes, scopes, Mythic-managed operation permissions, agent guardrails.
-- [references/conventions.md](references/conventions.md) — result shapes, IDs, task semantics, command params, manual script.
+- [references/conventions.md](references/conventions.md) — result shapes, IDs, task semantics, command params.
 - [references/workflows.md](references/workflows.md) — numbered operational playbooks.
 - [references/troubleshooting.md](references/troubleshooting.md) — symptom → cause → action.
 - [references/tool-index.md](references/tool-index.md) — all 119 tools by category.
@@ -139,18 +139,3 @@ Before calling any tool marked **[CONFIRM]** in [references/workflows.md](refere
 - Calling `mythic_login`/`mythic_logout`/`mythic_refresh_token` in token mode.
 - Using `payload_uuid` with `mythic_get_payload_commands`, which takes integer `payload_id`.
 - Expecting global C2 listener control or operation/operator administration tools; only read-only `mythic_get_operations` exists, and Mythic may return only the current operation.
-
-## Manual JSON helper pointer
-
-For local/manual validation, use `local-test/scripts/call_mcp_tool.py`. It is **not** needed for normal MCP operation and never hardcodes or prints credentials.
-
-```bash
-# HTTP (default http://127.0.0.1:3333/mcp)
-python3 local-test/scripts/call_mcp_tool.py --tool mythic_is_authenticated
-
-# Decode MIME-linewrapped Base64 response_text
-python3 local-test/scripts/call_mcp_tool.py --tool mythic_get_task_output \
-  --args '{"task_id": 42}' --decode-response-text
-```
-
-See [references/conventions.md](references/conventions.md) for all flags and stdio usage, and [references/troubleshooting.md](references/troubleshooting.md) for diagnosing failures. Never place tokens or passwords in tool arguments; server authentication comes from inherited server environment variables.

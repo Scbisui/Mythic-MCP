@@ -15,6 +15,7 @@ Configuration is environment-only. Only `MYTHIC_URL` is required for startup. Us
 | `MYTHIC_SKIP_TLS_VERIFY` | No | Default `false`; skip TLS certificate verification for lab/self-signed certificates |
 | `MCP_TRANSPORT` | No | `http` or `stdio`. Set explicitly; the current binary falls back to `http` when unset (some docs describe `stdio` as the default) |
 | `MCP_HTTP_PORT` | No | HTTP listen port, default `3333` |
+| `MCP_HTTP_AUTH_MODE` | No | MCP HTTP endpoint authentication: `none` (default) or `mythic-token`; `mythic-token` requires `Authorization: Bearer <Mythic API token>` on every `/mcp` request and is HTTP-only |
 | `MYTHIC_DOCS_URL` | No | Mythic documentation server URL, default `http://mythic_documentation:8090` |
 
 Additional optional settings include `MCP_HTTP_ADDR`, `TIMEOUT` (default `30s`), `LOG_LEVEL`, and file-vending settings (`FILE_VENDING_ENABLED`, `FILE_VENDING_BASE_URL`, `FILE_STORAGE_PATH`, `FILE_TOKEN_EXPIRY`, `FILE_MAX_SIZE_MB`, `FILE_CLEANUP_INTERVAL`). File-vending download URLs are one-time and expire (default 5 minutes); treat them as sensitive.
@@ -31,6 +32,26 @@ MYTHIC_URL=https://mythic.lab:7443
 MYTHIC_API_TOKEN=mtk_your-token
 MCP_TRANSPORT=http MCP_HTTP_PORT=3333
 ```
+
+For Streamable HTTP deployments that authenticate each MCP client with its own Mythic API token:
+
+```bash
+MYTHIC_URL=https://mythic.lab:7443
+MCP_TRANSPORT=http MCP_HTTP_PORT=3333
+MCP_HTTP_AUTH_MODE=mythic-token
+```
+
+### MCP HTTP client authentication
+
+`MCP_HTTP_AUTH_MODE` controls authentication from MCP clients to the HTTP `/mcp` endpoint. It is independent of the server's own Mythic connection and is available only with `MCP_TRANSPORT=http`.
+
+- `none` (default): `/mcp` requires no MCP-level credential. Use network controls or `mythic-token` in shared environments.
+- `mythic-token`: every `/mcp` request must include `Authorization: Bearer mtk_...` (configure it in the MCP client's HTTP headers). Missing, invalid, revoked, or malformed tokens return HTTP `401`, and token validation failures do not expose token values.
+- Each request's token is validated with Mythic `whoami` on every request, so revoking a token in Mythic stops both new and existing MCP sessions.
+- Each client token gets an isolated Mythic client and MCP server. A session created with one token cannot be used with another token (`403`).
+- Server-level `MYTHIC_API_TOKEN`, `MYTHIC_USERNAME`, and `MYTHIC_PASSWORD` are **not** used for MCP HTTP requests in this mode; there is no server-token fallback.
+- The child session runs in token mode, so `mythic_login`, `mythic_logout`, and `mythic_refresh_token` are rejected as in token mode.
+- `/healthz` remains unauthenticated, and `/download/{file_id}?token=...` keeps its one-time URL token protection.
 
 ## Authentication modes
 

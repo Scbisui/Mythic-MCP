@@ -71,19 +71,43 @@ MYTHIC_API_TOKEN=mtk_your-token \
   ./mythic-mcp
 ```
 
-### Docker
+### Docker Compose
+
+Deploy the MCP server alongside an existing Mythic Docker stack using the
+repository root's `docker-compose.yml`, `Dockerfile`, and `.env.example`.
 
 ```bash
-docker build -f local-test/Dockerfile -t mythic-mcp:latest .
-docker run -d --name mythic-mcp --network mythic_default \
-  -p 3333:3333 \
-  -e MYTHIC_URL=https://mythic_nginx:7443 \
-  -e MYTHIC_API_TOKEN=mtk_your-token \
-  -e MCP_TRANSPORT=http -e MCP_HTTP_PORT=3333 \
-  -e FILE_VENDING_BASE_URL=http://localhost:3333 \
-  -e MYTHIC_SKIP_TLS_VERIFY=true \
-  mythic-mcp:latest
+cp .env.example .env
+# Edit .env and configure MYTHIC_URL plus MYTHIC_API_TOKEN (recommended)
+# or MYTHIC_USERNAME / MYTHIC_PASSWORD.
+docker compose up --build -d
 ```
+
+At minimum, configure `MYTHIC_URL` in `.env`; for a Mythic stack on the
+default Docker network:
+
+```dotenv
+MYTHIC_URL=https://mythic_nginx:7443
+MYTHIC_API_TOKEN=mtk_your-api-token
+```
+
+The server is exposed at `http://127.0.0.1:3333/mcp` (health check:
+`http://127.0.0.1:3333/healthz`). Adjust `MCP_HTTP_PORT`,
+`FILE_VENDING_BASE_URL`, `MYTHIC_DOCS_URL`, and other options in `.env` as
+needed. If your Mythic Docker network is not named `mythic_default`, set
+`MYTHIC_DOCKER_NETWORK` in `.env`. Stop with `docker compose down`.
+
+By default `/mcp` has no HTTP authentication. To require each MCP client to
+authenticate with its own Mythic API token, set:
+
+```dotenv
+MCP_HTTP_AUTH_MODE=mythic-token
+```
+
+Clients must then send `Authorization: Bearer mtk_…` on every `/mcp` request.
+Each token is validated with Mythic and used for that client's Mythic requests;
+server-level `MYTHIC_API_TOKEN`/username/password values are not used for MCP
+requests in this mode. Missing, invalid, or revoked tokens receive HTTP 401.
 
 ### Claude Desktop
 
@@ -120,6 +144,7 @@ See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/gettin
 | `MCP_TRANSPORT` | | `http` | `http` (Streamable HTTP) or `stdio` |
 | `MCP_HTTP_PORT` | | `3333` | Port for Streamable HTTP mode |
 | `MCP_HTTP_ADDR` | | `0.0.0.0:<MCP_HTTP_PORT>` | Full listen address for Streamable HTTP mode (overrides `MCP_HTTP_PORT` when set) |
+| `MCP_HTTP_AUTH_MODE` | | `none` | MCP HTTP endpoint authentication: `none` or `mythic-token`. `mythic-token` requires `Authorization: Bearer <Mythic API token>` on every `/mcp` request; each client token is validated with Mythic and isolated per client. HTTP transport only. |
 | `MYTHIC_DOCS_URL` | | `http://mythic_documentation:8090` | Base URL of the Mythic documentation server (fetches `/docs/index.json`) |
 | `TIMEOUT` | | `30s` | Mythic API request timeout (Go duration) |
 | `LOG_LEVEL` | | `info` | Logging verbosity: `debug`, `info`, `warn`, or `error`; unknown values fall back to `info` |
@@ -130,7 +155,7 @@ See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/gettin
 | `FILE_MAX_SIZE_MB` | | `100` | Maximum size of a vended file in MB |
 | `FILE_CLEANUP_INTERVAL` | | `60s` | Interval for cleaning up expired vended files (Go duration) |
 
-<sub>¹ Provide either `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`. The Mythic C2 server is the sole authority for operation permissions: API tokens (`mtk_…`) are bound by Mythic to one operation, while password/JWT users may access any operations assigned to their Mythic account. The MCP server forwards requests and optional `operation_id` values to Mythic (which enforces access) and performs no local operation pinning, filtering, or cross-operation validation; when `operation_id` is omitted, the SDK uses Mythic's current/default operation where one is required. In token mode, `mythic_login` is disabled and `mythic_logout` / `mythic_refresh_token` are unsupported; `mythic_is_authenticated` validates the token via whoami, and `mythic_get_current_user` reports the authenticated user's Mythic whoami details.</sub>
+<sub>¹ Provide either `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`. The Mythic C2 server is the sole authority for operation permissions: API tokens (`mtk_…`) are bound by Mythic to one operation, while password/JWT users may access any operations assigned to their Mythic account. The MCP server forwards requests and optional `operation_id` values to Mythic (which enforces access) and performs no local operation pinning, filtering, or cross-operation validation; when `operation_id` is omitted, the SDK uses Mythic's current/default operation where one is required. In token mode, `mythic_login` is disabled and `mythic_logout` / `mythic_refresh_token` are unsupported; `mythic_is_authenticated` validates the token via whoami, and `mythic_get_current_user` reports the authenticated user's Mythic whoami details. With `MCP_HTTP_AUTH_MODE=mythic-token`, clients supply their own Bearer token per MCP HTTP session; server-level credentials are not used for MCP requests, `/healthz` remains unauthenticated, and `/download/{file_id}?token=…` keeps its one-time URL token protection.</sub>
 
 ---
 

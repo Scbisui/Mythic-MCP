@@ -74,6 +74,9 @@ func main() {
 
 	switch transport {
 	case "stdio":
+		if cfg.HTTPAuthMode == config.HTTPAuthModeMythicToken {
+			logging.Fatalf("MCP_HTTP_AUTH_MODE=%s requires MCP_TRANSPORT=http", config.HTTPAuthModeMythicToken)
+		}
 		// Legacy: Run over stdio (for local/CLI use)
 		logging.Infof("Starting Mythic MCP Server (stdio transport)...")
 		if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil {
@@ -95,10 +98,10 @@ func main() {
 		}
 
 		// Create Streamable HTTP handler (MCP 2025-03-26 spec)
-		mcpHandler := mcp.NewStreamableHTTPHandler(
-			func(r *http.Request) *mcp.Server { return srv.MCPServer() },
-			nil, // default StreamableHTTPOptions
-		)
+		mcpHandler, err := srv.MCPHTTPHandler()
+		if err != nil {
+			logging.Fatalf("Failed to configure MCP HTTP authentication: %v", err)
+		}
 
 		mux := http.NewServeMux()
 		mux.Handle("/mcp", mcpHandler)

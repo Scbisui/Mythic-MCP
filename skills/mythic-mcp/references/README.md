@@ -9,7 +9,7 @@ Load files on demand to save context:
 1. Read [SKILL.md](../SKILL.md) for operating rules and safety boundaries.
 2. Read the focused guidance below only when needed:
    - Configuration, auth modes, scopes, Mythic-managed operation permissions, guardrails → [Authentication & security](authentication-security.md)
-   - Result shapes, IDs, task/output semantics, command parameters, manual helper → [Conventions](conventions.md)
+   - Result shapes, IDs, task/output semantics, command parameters → [Conventions](conventions.md)
    - End-to-end numbered playbooks → [Workflows](workflows.md)
    - Error diagnosis → [Troubleshooting](troubleshooting.md)
 3. For exact tool names, parameters, and schemas:
@@ -24,9 +24,9 @@ Do not load every tool page at once unless the task requires a broad tool audit.
 | Document | Contents |
 |---|---|
 | [Authentication & security](authentication-security.md) | Environment variables, API token vs username/password modes, JWT caveat, scopes, auth tool behavior, Mythic-managed operation permissions, agent guardrails |
-| [Conventions](conventions.md) | MCP result shape, `{items, count}` lists, error classes, display vs internal IDs, task statuses/wait/output/bulk semantics, command `params`, manual JSON helper |
-| [Workflows](workflows.md) | Session preflight, tasking/output, script-only/cross-type/bulk tasking, inventory, payload/C2 lifecycle, evidence/tagging, docs lookup, API token lifecycle, safe manual testing |
-| [Troubleshooting](troubleshooting.md) | Authentication/scope/operation errors, not found, token-mode rejections, empty lists, task timeouts/output decoding, unavailable tools, docs server, bulk partial failures, large output, manual script issues |
+| [Conventions](conventions.md) | MCP result shape, `{items, count}` lists, error classes, display vs internal IDs, task statuses/wait/output/bulk semantics, command `params` |
+| [Workflows](workflows.md) | Session preflight, tasking/output, script-only/cross-type/bulk tasking, inventory, payload/C2 lifecycle, evidence/tagging, docs lookup, API token lifecycle |
+| [Troubleshooting](troubleshooting.md) | Authentication/scope/operation errors, not found, token-mode rejections, empty lists, task timeouts/output decoding, unavailable tools, docs server, bulk partial failures, large output |
 | [Tool index](tool-index.md) | All 119 tools across 17 categories with direct links to category pages |
 
 ## Tool category references
