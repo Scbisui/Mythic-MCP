@@ -21,7 +21,7 @@ Symptom → likely cause → action guide for the Mythic MCP Server. Stay within
 | `permission denied: operation_id N does not match the server's pinned operation M` | Caller supplied a different `operation_id` | Omit `operation_id` (uses pinned operation) or pass only the pinned ID after verifying via `mythic_get_current_user`. Never try other operation IDs. |
 | `permission denied: no operation is pinned for this server; refusing ...` | Guard could not resolve/pin an operation (auth failed or no current operation), or handler called without pinned state | Verify auth and `mythic_get_current_user`; ensure the account/token has a current operation selected in Mythic. Report unresolved state. |
 | `permission denied: <object> <id> belongs to operation ... not the server's pinned operation ...` or `has no valid operation_id` | Target object belongs to another operation or operation ownership could not be verified (fail-closed) | Treat as cross-operation rejection. Do not retry or search other operations; report the ID/message. |
-| `permission denied` creating/deleting API token | Non-admin targeting another operator; token belongs to another operation/operator; token not visible in pinned operation; or caller lacks admin/API-token scope | Confirm `mythic_get_current_user` admin flag, use current operator or admin for cross-operator, and only pinned-operation token IDs. |
+| `permission denied` creating/deleting API token | Non-admin targeting another operator (`operator_id`) or deleting another operator's token; token belongs to another operation; or token not visible in pinned operation | Non-admin users can create and delete their own tokens. Confirm `mythic_get_current_user` admin flag before cross-operator management; only use current operator or admin for cross-operator actions, and only pinned-operation token IDs. |
 | `permission denied` on admin-only Mythic actions (for example some C2 operations) | Authenticated account lacks required Mythic admin role/privilege | Report to operator; do not attempt alternate tools to bypass authorization. |
 
 ## Not found and IDs
@@ -60,7 +60,9 @@ Symptom → likely cause → action guide for the Mythic MCP Server. Stay within
 | Task stuck blocked / `opsec_pre_blocked` | OPSEC pre-check blocks execution; `mythic_wait_for_task` does not auto-bypass | Inspect task with `mythic_get_task`. Obtain explicit operator approval before `mythic_request_opsec_bypass {"task_id": <display_id>}`. |
 | Task status shows `submitted`/`processing`/`processed` but not `completed` | Agent has not finished, task is queued, or callback is inactive/offline | Check callback active state with `mythic_get_callback`, then poll/wait. |
 | "Garbled" task output / huge Base64-looking text | `response_text` is MIME-linewrapped Base64; `response_raw` is null | Decode before reading: strip whitespace/newlines, pad to multiple of 4, Base64-decode as UTF-8. Use manual helper `--decode-response-text`. Preserve `response_text` if you need to report raw encoding. |
-| `mythic_reissue_task` or `mythic_reissue_task_with_handler` returns `Function not implemented` | Mythic GraphQL mutation exists in schema but is not implemented at runtime; tools are marked `[UNSUPPORTED]` | Do not retry. If re-execution is approved, issue a new task with `mythic_issue_task` (or script-only equivalent) and confirm with operator. |
+| `mythic_download_file` or `mythic_download_payload` returned Base64 instead of a URL | File vending is disabled/unavailable (`FILE_VENDING_ENABLED=false` or no file store), so the tool falls back to Base64 | Expected fallback. With file vending enabled it returns a one-time `download_url`; otherwise data is in `file_data` (files) or `payload_data` (payloads), Base64-encoded. |
+| `mythic_reissue_task` or `mythic_reissue_task_with_handler` creates a new task or fails | Both fetch the original task and issue a new identical task via the normal task-issuance path; they do not reuse the original task | Treat as task issuance: confirm operator approval first. Errors follow normal task-issuance behavior (invalid input, operation guard, etc.). If you only need the original output, read `mythic_get_task_output` instead of reissuing. |
+| `mythic_update_task` rejects update | The SDK currently supports only the `comment` field; `updates` without `comment` returns invalid input (`only 'comment' field updates are currently supported`) | Pass `updates: {"comment": "..."}` (string). Other fields such as `completed` are not supported. |
 | `mythic_issue_script_only_task` says command not loaded/not found | Command is not loaded on that callback or is not `script_only` | Re-check `mythic_get_loaded_commands {"callback_id": <display_id>}` for `script_only: true`. Use `mythic_issue_task` for agent-side commands. |
 | `invalid input` on task issuance | Missing `command`, missing `params`, bad JSON/parameter types, or invalid callback/task ID | Fix arguments using loaded commands and `mythic_get_command_with_parameters`. Do not retry unchanged. |
 
@@ -68,7 +70,7 @@ Symptom → likely cause → action guide for the Mythic MCP Server. Stay within
 
 | Symptom | Likely cause | Action |
 |---|---|---|
-| `mythic_issue_task_bulk` partially fails | It tasks callbacks concurrently; per-callback failures are collected, success is not all-or-nothing | Inspect each result (`callback_id`, `success`, `task`, `error`). Report successes and failures accurately; obtain approval before any retry of failed callbacks. |
+| `mythic_issue_task_bulk` partially fails | It tasks callbacks concurrently; per-callback failures are collected, success is not all-or-nothing | Inspect each result in `structuredContent.items` (`callback_id`, `success`, `task`, `error`). Report successes and failures accurately; obtain approval before any retry of failed callbacks. |
 | `mythic_issue_task_bulk` rejects request | Zero callback IDs or more than 50 | Supply 1–50 callback display IDs. |
 | `mythic_get_tasks_batch` omits IDs | Tasks missing, deleted, or outside pinned operation are omitted from `items` (filtered fail-closed); text summary may report missing IDs | Use fresh display IDs from list/search; verify `count` and returned IDs. Do not assume omitted tasks are merely delayed. |
 
@@ -87,6 +89,7 @@ Symptom → likely cause → action guide for the Mythic MCP Server. Stay within
 |---|---|---|
 | `mythic_list_documentation` returns text `Failed to fetch documentation: ... Set MYTHIC_DOCS_URL env var if the documentation server is at a different address (default: http://mythic_documentation:8090).` | Docs container not running/reachable or wrong hostname/port; note list tool may return this as normal text, not `isError` | Ask operator to check the docs container/network or set `MYTHIC_DOCS_URL` for the MCP server (15-second fetch timeout). Do not guess payload/C2 parameters without docs. |
 | `mythic_get_documentation` errors `failed to fetch documentation: ...` or `documentation server returned <status> from ...` | Same docs connectivity/HTTP/index issue | Same as above; verify `/docs/index.json` is reachable at the configured docs URL. |
+| `mythic_get_documentation` reports an unknown path | `path` is not in the documentation listing | Use `mythic_list_documentation` to discover valid paths and pass one of them. |
 
 ## Large output
 

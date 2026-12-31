@@ -46,7 +46,7 @@ In all modes, data tools are limited to the server's pinned operation. See
 
     ---
 
-    Run as an HTTP/SSE server in Docker alongside Mythic.
+    Run as a Streamable HTTP server in Docker alongside Mythic.
 
     [:octicons-arrow-right-24: Installation](installation.md)
 

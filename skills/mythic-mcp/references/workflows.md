@@ -43,6 +43,7 @@ Practical, numbered playbooks for operating a single pinned Mythic v4 operation 
 7. **Read output:** `mythic_get_task_output {"task_id": 42}`. Decode each `response_text` from MIME-linewrapped Base64 before interpreting it (`response_raw` is null). Summarize large output instead of dumping it.
 8. **Collect evidence:** `mythic_get_task_artifacts {"task_id": 42}` and `mythic_get_attack_by_task {"task_id": 42}`.
 9. **[CONFIRM] Add or adjust mappings:** `mythic_add_mitre_attack_to_task {"task_id": 42, "technique_id": "T1055"}`, tags, or artifacts only if the operator requests it.
+10. **[CONFIRM] Reissue (if approved):** `mythic_reissue_task {"task_id": 42}` or `mythic_reissue_task_with_handler {"task_id": 42}` fetch the original task and issue a new identical task (new display ID) via the normal task-issuance path. Treat it as task issuance and confirm with the operator first; read `mythic_get_task_output` instead if you only need the original output.
 
 ## 3. Script-only commands, cross-type tasking, bulk tasking, and search/batch
 
@@ -80,7 +81,7 @@ Practical, numbered playbooks for operating a single pinned Mythic v4 operation 
    }
    ```
 
-   Inspect every per-callback result in `structuredContent` (`callback_id`, `success`, `task`, `error`). Partial failures are expected and there is no rollback.
+   Inspect every per-callback result in `structuredContent.items` (`callback_id`, `success`, `task`, `error`). Partial failures are expected and there is no rollback.
 5. **Search tasks:** `mythic_search_tasks` requires at least one filter (`command`, `status`, or `callback_id` display ID). Example:
 
    ```json
@@ -139,7 +140,7 @@ Practical, numbered playbooks for operating a single pinned Mythic v4 operation 
    Optional fields: `filename`, `os`, `selected_os`, `wrapper_payload` (UUID). File-type C2 parameters may be supplied as raw content and auto-uploaded, or as an existing file UUID. Only build after the operator has started the listener and approved the build.
 8. **Wait for build:** `mythic_wait_for_payload {"payload_uuid": "<uuid>", "timeout": 120}`. On timeout, poll `mythic_get_payload {"payload_uuid": "<uuid>"}` and check build phase/message.
 9. **Inspect payload commands (optional):** `mythic_get_payload_commands {"payload_id": <internal integer id from payload object>}`. Note this tool takes `payload_id`, not UUID.
-10. **Download built payload:** `mythic_download_payload {"payload_uuid": "<uuid>"}`. With file vending enabled, it returns a one-time URL expired after about 5 minutes; otherwise base64 payload data. Treat URLs as sensitive; do not echo them unnecessarily.
+10. **Download built payload:** `mythic_download_payload {"payload_uuid": "<uuid>"}`. When file vending is enabled (`FILE_VENDING_ENABLED=true`, default), it returns a one-time `download_url` (single-use, default expiry about 5 minutes); when file vending is disabled/unavailable, it falls back to Base64 `payload_data` (with `size_raw`/`size_base64`) in `structuredContent`. Treat URLs as sensitive; do not echo them unnecessarily.
 11. **[CONFIRM] Change or remove:** `mythic_rebuild_payload`, `mythic_update_payload`, `mythic_delete_payload`, `mythic_export_payload_config` (UUID-based). C2 instance creation/import and `mythic_c2_host_file` also require confirmation.
 
 ## 6. Credentials, artifacts, tags, files, screenshots, and keylogs
@@ -166,7 +167,7 @@ Practical, numbered playbooks for operating a single pinned Mythic v4 operation 
 
 - List: `mythic_get_files {"limit": 100}` and `mythic_get_downloaded_files {"limit": 100}`; metadata: `mythic_get_file {"file_id": "<uuid>"}`; preview: `mythic_preview_file {"file_id": "<uuid>"}`.
 - **[CONFIRM] Upload:** `mythic_upload_file {"filename": "notes.txt", "file_data": "<base64>"}`; note the returned `agent_file_id`/UUID.
-- Download: `mythic_download_file {"file_uuid": "<uuid>"}` returns a one-time URL (or base64 fallback); `mythic_bulk_download_files {"file_uuids": ["<uuid>", "<uuid>"]}` returns a ZIP URL. URLs are sensitive.
+- Download: `mythic_download_file {"file_uuid": "<uuid>"}` returns a one-time `download_url` when file vending is enabled, falling back to Base64 `file_data` (with `file_uuid`/`size`) when file vending is disabled/unavailable; `mythic_bulk_download_files {"file_uuids": ["<uuid>", "<uuid>"]}` returns a Mythic ZIP `zip_url`. URLs are sensitive.
 - **[CONFIRM]** `mythic_delete_file {"file_id": "<uuid>"}`.
 
 ### Screenshots
@@ -186,10 +187,10 @@ Practical, numbered playbooks for operating a single pinned Mythic v4 operation 
 3. Read C2 profile and agent documentation **before** creating payloads; profiles may require configuration files or parameters not obvious from the API.
 4. If the documentation server is unreachable, the tool explains that and points to `MYTHIC_DOCS_URL` (default `http://mythic_documentation:8090`). Ask the operator to fix `MYTHIC_DOCS_URL` or the docs container; do not guess configuration.
 
-## 8. API token lifecycle (admin-only, explicit request)
+## 8. API token lifecycle (explicit request; own tokens, admin for cross-operator)
 
 1. Confirm the operator explicitly requested token creation/deletion and the required operation, scopes, owner, and purpose.
-2. Check identity/admin status: `mythic_get_current_user {}`. Cross-operator creation/deletion requires `admin: true`; operation management is not available through this server.
+2. Check identity/admin status: `mythic_get_current_user {}`. Non-admin users can create and delete **their own** tokens. Targeting another operator via `operator_id`, or deleting another operator's token, requires `admin: true`. Operation management is not available through this server.
 3. **[CONFIRM] Create:** `mythic_create_api_token`:
 
    ```json

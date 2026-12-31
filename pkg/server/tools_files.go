@@ -39,7 +39,7 @@ func (s *Server) registerFilesTools() {
 	// mythic_download_file - Download a file
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_download_file",
-		Description: "Get a one-time download URL for a file stored in Mythic. Use curl or wget with the returned download_url to fetch the file content. The URL token is single-use and expires after 5 minutes.",
+		Description: "Get a one-time download URL for a file stored in Mythic when file vending is enabled (default); otherwise returns Base64-encoded `file_data` in the result metadata. Use curl or wget with the returned `download_url` to fetch the file content. The URL token is single-use and expires after `FILE_TOKEN_EXPIRY` (default 5 minutes).",
 	}, s.handleDownloadFile)
 
 	// mythic_delete_file - Delete a file

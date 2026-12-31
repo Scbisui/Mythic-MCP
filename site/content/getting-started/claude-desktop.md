@@ -22,6 +22,7 @@ needed.
     "mythic": {
       "command": "/path/to/mythic-mcp",
       "env": {
+        "MCP_TRANSPORT": "stdio",
         "MYTHIC_URL": "https://mythic.lab:7443",
         "MYTHIC_API_TOKEN": "mtk_your-api-token",
         "MYTHIC_EXPECTED_OPERATION": "your-operation",
@@ -38,7 +39,7 @@ needed.
     `MYTHIC_EXPECTED_OPERATION` for strict single-operation isolation, since
     username/password sessions are not server-bound to an operation.
 
-## HTTP/SSE mode (remote server)
+## Streamable HTTP mode (remote server)
 
 If the MCP server is running remotely (e.g. in Docker):
 
@@ -46,7 +47,7 @@ If the MCP server is running remotely (e.g. in Docker):
 {
   "mcpServers": {
     "mythic": {
-      "url": "http://mythic-mcp-host:3333/sse"
+      "url": "http://mythic-mcp-host:3333/mcp"
     }
   }
 }

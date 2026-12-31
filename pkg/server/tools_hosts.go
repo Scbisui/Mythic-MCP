@@ -62,7 +62,7 @@ type getHostNetworkMapArgs struct {
 }
 
 type getCallbacksForHostArgs struct {
-	Hostname string `json:"hostname" jsonschema:"Hostname to search for (case-insensitive). Get hostnames from mythic_get_hosts or mythic_get_callbacks."`
+	Hostname string `json:"hostname" jsonschema:"Hostname to search for (case-insensitive). Get hostnames from mythic_get_hosts or mythic_get_all_callbacks."`
 }
 
 // Tool handlers

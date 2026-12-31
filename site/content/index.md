@@ -95,7 +95,7 @@ results the AI can reason about.
 | [Tasks & Responses](tools/tasks.md) | 19 | Issue commands, read output, OPSEC bypass |
 | [Payloads](tools/payloads.md) | 12 | Build, download, manage agent binaries |
 | [Payload Discovery](tools/payload-discovery.md) | 3 | Build params, C2 params, command lists |
-| [C2 Profiles](tools/c2-profiles.md) | 10 | Profile lifecycle, IOCs, sample messages |
+| [C2 Profiles](tools/c2-profiles.md) | 7 | Profile definitions, IOCs, sample messages |
 | [Commands](tools/commands.md) | 3 | Command schema and parameter introspection |
 | [Files](tools/files.md) | 8 | Upload, download, preview, bulk export |
 | [Credentials & Artifacts](tools/credentials.md) | 12 | Credential store and IOC / forensic evidence tracking |
@@ -116,12 +116,13 @@ results the AI can reason about.
 go build -o mythic-mcp ./cmd/mythic-mcp
 
 # Run (stdio mode for Claude Desktop)
+MCP_TRANSPORT=stdio \
 MYTHIC_URL=https://mythic:7443 \
 MYTHIC_API_TOKEN=mtk_your-token \
 MYTHIC_EXPECTED_OPERATION=your-operation \
   ./mythic-mcp
 
-# Run (HTTP/SSE mode for remote clients)
+# Run (Streamable HTTP mode for remote clients; MCP endpoint at /mcp)
 MCP_TRANSPORT=http MCP_HTTP_PORT=3333 \
 MYTHIC_URL=https://mythic:7443 \
 MYTHIC_API_TOKEN=mtk_your-token \

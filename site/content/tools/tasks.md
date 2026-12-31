@@ -17,7 +17,7 @@ Issue a task/command to a callback (agent). Executes agent-side commands (comman
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI). Get this from mythic_get_callbacks or mythic_get_active_callbacks display_id field. Do NOT use the internal database id. |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI). Get this from mythic_get_all_callbacks or mythic_get_active_callbacks display_id field. Do NOT use the internal database id. |
 | `command` | `string` | :material-check-bold:{ title="Required" } **required** | Command name to execute. Use mythic_get_loaded_commands to see available commands for a callback, or mythic_get_payload_type_commands for all commands of a payload type. |
 | `params` | `string` | :material-check-bold:{ title="Required" } **required** | Command parameters. Format depends on the command: (1) JSON object for multi-parameter commands: {"path": "/etc/passwd"} or {"collectionName": "SharpCollection", "commandName": "Rubeus"}. (2) Plain string for single-argument commands: 'whoami' or 'ls -la /tmp'. (3) Empty string for no-parameter commands (pwd, ps, ifconfig). Use mythic_get_command_with_parameters to see a command's parameter schema. Boolean params use true/false, number params use integers. |
 | `payload_type` | `string` | _optional_ | Optional: payload type name for cross-type tasking (e.g. 'forge' when issuing a forge command to a xenon callback). If omitted, the callback's native payload type is assumed. |
@@ -34,7 +34,7 @@ Issue a script_only command to a callback. Script_only commands run server-side 
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI). Get this from mythic_get_callbacks or mythic_get_active_callbacks display_id field. Do NOT use the internal database id. |
+| `callback_id` | `int` | :material-check-bold:{ title="Required" } **required** | Callback display_id (the number shown in the Mythic UI). Get this from mythic_get_all_callbacks or mythic_get_active_callbacks display_id field. Do NOT use the internal database id. |
 | `command` | `string` | :material-check-bold:{ title="Required" } **required** | Script-only command name to execute (e.g. forge_collections, forge_download). Must be loaded in the callback — use mythic_get_loaded_commands and look for script_only: true. |
 | `params` | `string` | _optional_ | Command parameters as JSON object or plain string. Example JSON: {"collectionName": "SharpCollection", "commandName": "Rubeus"}. Leave empty for commands with no parameters. Use mythic_get_command_with_parameters to see the parameter schema. |
 | `parameter_group_name` | `string` | _optional_ | Optional: specific parameter group to use |
@@ -59,14 +59,14 @@ Get details of a specific task by its display_id (the number shown in the Mythic
 
 ## `mythic_update_task`
 
-Update a task's properties (comment, completed, etc.)
+Update a task's properties. Currently only the `comment` field is supported.
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `task_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the task to update |
-| `updates` | `map[string]any` | :material-check-bold:{ title="Required" } **required** | Map of fields to update (comment, completed, etc.) |
+| `updates` | `map[string]any` | :material-check-bold:{ title="Required" } **required** | Map of fields to update. Only the comment field is supported; other fields return an error. |
 
 
 ---
@@ -134,7 +134,7 @@ Get the output/responses for a task
 
 ## `mythic_reissue_task`
 
-[UNSUPPORTED] Reissue a task with the same parameters. NOTE: The Mythic server has this mutation in its GraphQL schema but returns 'Function not implemented' at runtime. This tool is non-functional until Mythic implements it server-side.
+Reissue a task with the same callback, command, and parameters. Fetches the original task (using `original_params` when available, otherwise `params`) and issues a new task through the normal task-issuance path; the Mythic `reissue_task` GraphQL mutation itself is not used. The new task gets a new display ID and requires operator approval.
 
 ### Parameters
 
@@ -148,9 +148,14 @@ Get the output/responses for a task
 
 ## `mythic_reissue_task_with_handler`
 
-[UNSUPPORTED] Reissue a task with handler for callback structure updates. NOTE: The Mythic server has this mutation in its GraphQL schema but returns 'Function not implemented' at runtime. This tool is non-functional until Mythic implements it server-side.
+Reissue a task with handler for callback structure updates. Uses the same implemented workaround as `mythic_reissue_task`: fetches the original task (using `original_params` when available, otherwise `params`) and issues a new task through the normal task-issuance path. The new task gets a new display ID and requires operator approval. Requires `task_id`.
 
-_No parameters._
+### Parameters
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `task_id` | `int` | :material-check-bold:{ title="Required" } **required** | Display ID of the task to reissue |
+
 
 ---
 

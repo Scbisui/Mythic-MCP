@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/nbaertsch/Mythic-MCP/pkg/logging"
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic"
 )
 
@@ -108,7 +108,7 @@ func (s *Server) ensureOperationContextLocked(ctx context.Context) error {
 	s.pinnedUserID = me.ID
 	s.pinnedUserAdmin = me.Admin
 	s.mythicClient.SetCurrentOperation(operationID)
-	log.Printf("Pinned Mythic operation %q (ID %d) for user %q", operationName, operationID, me.Username)
+	logging.Infof("Pinned Mythic operation %q (ID %d) for user %q", operationName, operationID, me.Username)
 	return nil
 }
 

@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/nbaertsch/Mythic-MCP/pkg/logging"
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic"
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
@@ -46,7 +46,7 @@ func (s *Server) registerTasksTools() {
 	// mythic_update_task - Update task properties
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_update_task",
-		Description: "Update a task's properties (comment, completed, etc.)",
+		Description: "Update a task's properties. Currently only the `comment` field is supported.",
 	}, s.handleUpdateTask)
 
 	// mythic_get_callback_tasks - Get tasks for a callback
@@ -76,17 +76,21 @@ func (s *Server) registerTasksTools() {
 	// mythic_reissue_task - Reissue a task
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_reissue_task",
-		Description: "[UNSUPPORTED] Reissue a task with the same parameters. " +
-			"NOTE: The Mythic server has this mutation in its GraphQL schema but returns " +
-			"'Function not implemented' at runtime. This tool is non-functional until Mythic implements it server-side.",
+		Description: "Reissue a task with the same callback, command, and parameters. " +
+			"Fetches the original task (using `original_params` when available, otherwise `params`) " +
+			"and issues a new task through the normal task-issuance path; the Mythic `reissue_task` " +
+			"GraphQL mutation itself is not used. The new task gets a new display ID and requires " +
+			"operator approval.",
 	}, s.handleReissueTask)
 
 	// mythic_reissue_task_with_handler - Reissue task with handler
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "mythic_reissue_task_with_handler",
-		Description: "[UNSUPPORTED] Reissue a task with handler for callback structure updates. " +
-			"NOTE: The Mythic server has this mutation in its GraphQL schema but returns " +
-			"'Function not implemented' at runtime. This tool is non-functional until Mythic implements it server-side.",
+		Description: "Reissue a task with handler for callback structure updates. Uses the same " +
+			"implemented workaround as `mythic_reissue_task`: fetches the original task (using " +
+			"`original_params` when available, otherwise `params`) and issues a new task through the " +
+			"normal task-issuance path. The new task gets a new display ID and requires operator " +
+			"approval. Requires `task_id`.",
 	}, s.handleReissueTaskWithHandler)
 
 	// mythic_get_task_artifacts - Get task artifacts
@@ -149,14 +153,14 @@ func (s *Server) registerTasksTools() {
 // Tool argument types for task tools
 
 type issueTaskArgs struct {
-	CallbackID  int    `json:"callback_id" jsonschema:"Callback display_id (the number shown in the Mythic UI). Get this from mythic_get_callbacks or mythic_get_active_callbacks display_id field. Do NOT use the internal database id."`
+	CallbackID  int    `json:"callback_id" jsonschema:"Callback display_id (the number shown in the Mythic UI). Get this from mythic_get_all_callbacks or mythic_get_active_callbacks display_id field. Do NOT use the internal database id."`
 	Command     string `json:"command" jsonschema:"Command name to execute. Use mythic_get_loaded_commands to see available commands for a callback, or mythic_get_payload_type_commands for all commands of a payload type."`
 	Params      string `json:"params" jsonschema:"Command parameters. Format depends on the command: (1) JSON object for multi-parameter commands: {\"path\": \"/etc/passwd\"} or {\"collectionName\": \"SharpCollection\", \"commandName\": \"Rubeus\"}. (2) Plain string for single-argument commands: 'whoami' or 'ls -la /tmp'. (3) Empty string for no-parameter commands (pwd, ps, ifconfig). Use mythic_get_command_with_parameters to see a command's parameter schema. Boolean params use true/false, number params use integers."`
 	PayloadType string `json:"payload_type,omitempty" jsonschema:"Optional: payload type name for cross-type tasking (e.g. 'forge' when issuing a forge command to a xenon callback). If omitted, the callback's native payload type is assumed."`
 }
 
 type issueScriptOnlyTaskArgs struct {
-	CallbackID         int    `json:"callback_id" jsonschema:"Callback display_id (the number shown in the Mythic UI). Get this from mythic_get_callbacks or mythic_get_active_callbacks display_id field. Do NOT use the internal database id."`
+	CallbackID         int    `json:"callback_id" jsonschema:"Callback display_id (the number shown in the Mythic UI). Get this from mythic_get_all_callbacks or mythic_get_active_callbacks display_id field. Do NOT use the internal database id."`
 	Command            string `json:"command" jsonschema:"Script-only command name to execute (e.g. forge_collections, forge_download). Must be loaded in the callback — use mythic_get_loaded_commands and look for script_only: true."`
 	Params             string `json:"params,omitempty" jsonschema:"Command parameters as JSON object or plain string. Example JSON: {\"collectionName\": \"SharpCollection\", \"commandName\": \"Rubeus\"}. Leave empty for commands with no parameters. Use mythic_get_command_with_parameters to see the parameter schema."`
 	ParameterGroupName string `json:"parameter_group_name,omitempty" jsonschema:"Optional: specific parameter group to use"`
@@ -168,7 +172,7 @@ type getTaskArgs struct {
 
 type updateTaskArgs struct {
 	TaskID  int                    `json:"task_id" jsonschema:"Display ID of the task to update"`
-	Updates map[string]interface{} `json:"updates" jsonschema:"Map of fields to update (comment, completed, etc.)"`
+	Updates map[string]interface{} `json:"updates" jsonschema:"Map of fields to update. Only the comment field is supported; other fields return an error."`
 }
 
 type getCallbackTasksArgs struct {
@@ -192,6 +196,10 @@ type getTaskOutputArgs struct {
 }
 
 type reissueTaskArgs struct {
+	TaskID int `json:"task_id" jsonschema:"Display ID of the task to reissue"`
+}
+
+type reissueTaskWithHandlerArgs struct {
 	TaskID int `json:"task_id" jsonschema:"Display ID of the task to reissue"`
 }
 
@@ -376,7 +384,7 @@ func (s *Server) resolveTaskParams(ctx context.Context, callbackID int, command,
 	// Plain string input — try to look up the command schema
 	callback, err := s.mythicClient.GetCallbackByID(ctx, callbackID)
 	if err != nil {
-		log.Printf("[resolveTaskParams] failed to get callback %d: %v (falling back to normalizeParams)", callbackID, err)
+		logging.Debugf("[resolveTaskParams] failed to get callback %d: %v (falling back to normalizeParams)", callbackID, err)
 		return normalizeParams(params)
 	}
 
@@ -398,7 +406,7 @@ func (s *Server) resolveTaskParams(ctx context.Context, callbackID int, command,
 
 	cmdWithParams, err := s.mythicClient.GetCommandWithParameters(ctx, ptID, command)
 	if err != nil {
-		log.Printf("[resolveTaskParams] failed to get command schema for %q: %v (falling back to normalizeParams)", command, err)
+		logging.Debugf("[resolveTaskParams] failed to get command schema for %q: %v (falling back to normalizeParams)", command, err)
 		return normalizeParams(params)
 	}
 
@@ -415,17 +423,17 @@ func (s *Server) resolveTaskParams(ctx context.Context, callbackID int, command,
 	// Parse space-separated values into structured JSON
 	structured, err := parsePositionalParams(trimmed, cmdWithParams.Parameters)
 	if err != nil {
-		log.Printf("[resolveTaskParams] positional parse failed for %q %q: %v (passing as-is)", command, params, err)
+		logging.Debugf("[resolveTaskParams] positional parse failed for %q %q: %v (passing as-is)", command, params, err)
 		return params
 	}
 
 	jsonBytes, err := json.Marshal(structured)
 	if err != nil {
-		log.Printf("[resolveTaskParams] JSON marshal failed: %v (passing as-is)", err)
+		logging.Debugf("[resolveTaskParams] JSON marshal failed: %v (passing as-is)", err)
 		return params
 	}
 
-	log.Printf("[resolveTaskParams] parsed %q params: %q -> %s", command, params, string(jsonBytes))
+	logging.Debugf("[resolveTaskParams] parsed %q params: %q -> %s", command, params, string(jsonBytes))
 	return string(jsonBytes)
 }
 
@@ -682,7 +690,7 @@ func (s *Server) handleReissueTask(ctx context.Context, req *mcp.CallToolRequest
 }
 
 // handleReissueTaskWithHandler reissues a task with handler
-func (s *Server) handleReissueTaskWithHandler(ctx context.Context, req *mcp.CallToolRequest, args reissueTaskArgs) (*mcp.CallToolResult, any, error) {
+func (s *Server) handleReissueTaskWithHandler(ctx context.Context, req *mcp.CallToolRequest, args reissueTaskWithHandlerArgs) (*mcp.CallToolResult, any, error) {
 	newTask, err := s.mythicClient.ReissueTaskWithHandler(ctx, args.TaskID)
 	if err != nil {
 		return nil, nil, translateError(err)

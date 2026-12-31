@@ -19,8 +19,9 @@ func (s *Server) registerBulkTools() {
 		Name: "mythic_issue_task_bulk",
 		Description: "Issue the same command to multiple callbacks in parallel. Useful for " +
 			"running enumeration commands (ps, ifconfig, ls) across many agents simultaneously. " +
-			"Returns results for each callback including successes and failures. " +
-			"Maximum 50 callbacks per call.",
+			"Returns results for each callback including successes and failures: per-callback " +
+			"items are in structuredContent.items with structuredContent.count, alongside a " +
+			"text summary. Maximum 50 callbacks per call.",
 	}, s.handleIssueTaskBulk)
 
 	// mythic_get_tasks_batch - Retrieve multiple tasks by display IDs
@@ -44,7 +45,7 @@ func (s *Server) registerBulkTools() {
 // Argument types for bulk tools
 
 type issueTaskBulkArgs struct {
-	CallbackIDs []int  `json:"callback_ids" jsonschema:"List of callback display_ids to task. Get these from mythic_get_callbacks or mythic_get_active_callbacks. Maximum 50."`
+	CallbackIDs []int  `json:"callback_ids" jsonschema:"List of callback display_ids to task. Get these from mythic_get_all_callbacks or mythic_get_active_callbacks. Maximum 50."`
 	Command     string `json:"command" jsonschema:"Command name to execute on all callbacks (e.g. ps, ifconfig, ls)."`
 	Params      string `json:"params,omitempty" jsonschema:"Command parameters (same for all callbacks). See mythic_issue_task for format details."`
 	PayloadType string `json:"payload_type,omitempty" jsonschema:"Optional: payload type for cross-type tasking."`
@@ -146,7 +147,7 @@ func (s *Server) handleIssueTaskBulk(ctx context.Context, req *mcp.CallToolReque
 		Content: []mcp.Content{
 			&mcp.TextContent{Text: summary},
 		},
-	}, results, nil
+	}, wrapList(results), nil
 }
 
 // handleGetTasksBatch retrieves multiple tasks by display IDs in a single query

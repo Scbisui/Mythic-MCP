@@ -62,6 +62,6 @@ Get all callbacks (agents) running on a specific host, searched by hostname. Use
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `hostname` | `string` | **required** | Hostname to search for (case-insensitive). Get hostnames from mythic_get_hosts or mythic_get_callbacks. |
+| `hostname` | `string` | **required** | Hostname to search for (case-insensitive). Get hostnames from mythic_get_hosts or mythic_get_all_callbacks / mythic_get_active_callbacks. |
 
 ---

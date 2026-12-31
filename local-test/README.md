@@ -11,11 +11,15 @@ What this harness *does* provide:
 - A container image for the MCP server
 - A Streamable HTTP MCP endpoint at `http://127.0.0.1:3333/mcp` (served by `docker compose`)
 - A dependency-free manual JSON tool-call client (`scripts/call_mcp_tool.py`)
-- A legacy tiny smoke test client (`scripts/smoke_test_mcp_tcp.py`) for the older TCP newline-JSON bridge
+- A PowerShell smoke wrapper (`scripts/smoke.ps1`) that performs a safe read-only auth check through `call_mcp_tool.py`
+- A legacy tiny smoke test client (`scripts/smoke_test_mcp_tcp.py`) for the older TCP newline-JSON bridge (not used by this HTTP compose setup)
 
 ## Prereqs
 
 - Docker Desktop (or Docker Engine) with `docker compose`
+- A Docker network named `mythic_default` that reaches your Mythic installation. Compose declares this network as `external: true`, so it must already exist:
+  - If Mythic was started with Docker Compose in a project named `mythic`, that network usually already exists; confirm with `docker network ls`.
+  - Otherwise create it with `docker network create mythic_default` (and ensure the Mythic containers or an external reachable Mythic URL are attached to it).
 
 ## Configure
 
@@ -25,8 +29,25 @@ Copy the example env file and fill it out:
 
 At minimum you must set:
 
-- `MYTHIC_URL`
-- either `MYTHIC_API_TOKEN` **or** `MYTHIC_USERNAME` + `MYTHIC_PASSWORD`
+- `MYTHIC_URL` — the only value required for server startup. From inside the container, use the Mythic service name on the Docker network (for example `https://mythic_nginx:7443`); `127.0.0.1` is the container's loopback, not your host, unless you run the server outside Docker or use host networking.
+
+Authentication is optional at startup and can be supplied either as:
+
+- `MYTHIC_API_TOKEN` (recommended; token mode disables `mythic_login`), **or**
+- `MYTHIC_USERNAME` + `MYTHIC_PASSWORD` in the environment, **or**
+- username/password later via the `mythic_login` MCP tool (leave credentials unset in `.env`; call `mythic_login` with operator-provided credentials during the session).
+
+Strongly recommended:
+
+- `MYTHIC_EXPECTED_OPERATION` — exact operation name that locks the server to one Mythic operation for its lifetime. Without it, the server pins the first operation resolved for the authenticated user.
+
+Other useful settings:
+
+- `MYTHIC_DOCS_URL` — Mythic documentation server URL (default `http://mythic_documentation:8090`).
+- `MYTHIC_SKIP_TLS_VERIFY` — set `true` only for local lab/self-signed certificates; leave `false` elsewhere.
+- `FILE_VENDING_BASE_URL` — base URL that MCP clients use to fetch one-time download links (compose defaults it to `http://localhost:3333`). If you change `MCP_HTTP_PORT`, update this to match, otherwise download URLs will point at the wrong port. If left unset in a direct (non-compose) server environment, the server derives `http://0.0.0.0:<port>`, which is not reachable from clients.
+- `MCP_HTTP_PORT` — host and container port for the HTTP endpoint (default `3333`); compose maps the same port on both sides.
+- File-vending settings (`FILE_VENDING_ENABLED`, `FILE_STORAGE_PATH`, `FILE_TOKEN_EXPIRY`, `FILE_MAX_SIZE_MB`, `FILE_CLEANUP_INTERVAL`) are passed through from `.env`.
 
 ## Run
 
@@ -38,7 +59,9 @@ The MCP server now serves Streamable HTTP on:
 
 - `http://127.0.0.1:3333/mcp` (health check: `http://127.0.0.1:3333/healthz`)
 
-If you need host->VM access, ensure your Hyper-V networking/port-forwarding allows reaching TCP 3333 on the VM.
+With a non-default `MCP_HTTP_PORT`, replace `3333` with that port in the URLs above.
+
+If you need host->VM access, ensure your Hyper-V networking/port-forwarding allows reaching the mapped port on the VM.
 
 ## Manual JSON tool call
 
@@ -86,14 +109,21 @@ The script spawns the command (parsed with `shlex.split`) with `MCP_TRANSPORT=st
 
 ### Auth and environment
 
-Auth and Mythic connection settings are configured on the MCP server side via environment variables (`MYTHIC_URL`, `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`, and optional `MYTHIC_EXPECTED_OPERATION`); they are never hardcoded in the script or passed on the command line.
+Auth and Mythic connection settings are configured on the MCP server side via environment variables (`MYTHIC_URL`, `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`, optional `MYTHIC_DOCS_URL`, and recommended `MYTHIC_EXPECTED_OPERATION`); they are never hardcoded in the script or passed on the command line.
 
 - HTTP: set them in `local-test/.env` for `docker compose`.
 - stdio: export them in your shell before running the script; the spawned server inherits the environment. The script never prints environment variables or secrets.
 
-## Legacy smoke test
+## Smoke test
 
-`scripts/smoke_test_mcp_tcp.py` targets the legacy newline-JSON TCP bridge and is not used by the current HTTP compose setup; prefer `scripts/call_mcp_tool.py` above.
+`scripts/smoke.ps1` calls `scripts/call_mcp_tool.py --url http://<HostAddr>:<Port>/mcp --tool mythic_is_authenticated`, performing a safe read-only authentication check over the HTTP transport:
+
+```powershell
+.\scripts\smoke.ps1
+.\scripts\smoke.ps1 -HostAddr 127.0.0.1 -Port 3333
+```
+
+`scripts/smoke_test_mcp_tcp.py` targets the legacy newline-JSON TCP bridge and is not used by the current HTTP compose setup; prefer `scripts/call_mcp_tool.py` or `scripts/smoke.ps1` above.
 
 ## Stop
 

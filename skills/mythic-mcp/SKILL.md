@@ -91,17 +91,17 @@ Full playbooks: [references/workflows.md](references/workflows.md).
 ## Response conventions summary
 
 - Tool results contain `content` (text blocks) and usually `structuredContent`.
-- List-returning tools generally return `structuredContent: {"items": [...], "count": N}`; empty lists are `[]`.
-- Exceptions and details are in [references/conventions.md](references/conventions.md). For example, `mythic_issue_task_bulk` returns a per-callback result array with summary text.
+- Most list-returning tools return `structuredContent: {"items": [...], "count": N}`; empty results normally use `{"items": [], "count": 0}` (text-only/error responses may omit `structuredContent`).
+- Details are in [references/conventions.md](references/conventions.md). For example, `mythic_issue_task_bulk` returns `structuredContent: {"items": [...], "count": N}` where each item is a per-callback result (`callback_id`, `success`, `task`, or `error`), with summary text in `content`.
 - Tool failures appear as MCP error results (`isError: true`) with a text message. Check `isError` first, then `content`, then `structuredContent`.
-- Error classes include authentication/scope failures, `permission denied`, not found (wrong ID/operation/stale), invalid input, timeout, task failed, and `Function not implemented` for unsupported reissue tools.
+- Error classes include authentication/scope failures, `permission denied`, not found (wrong ID/operation/stale), invalid input, timeout, and task failed.
 - Verify counts and returned IDs against what you requested. Do not assume every requested item in a batch exists.
 
 ## High-risk / destructive actions requiring explicit operator confirmation
 
 Before any of these, state the exact target (operation, callback/task display ID, artifact/credential/payload UUID, etc.) and obtain explicit approval:
 
-- Issuing tasks: `mythic_issue_task`, `mythic_issue_script_only_task`, `mythic_issue_task_bulk`.
+- Issuing tasks: `mythic_issue_task`, `mythic_issue_script_only_task`, `mythic_issue_task_bulk`, `mythic_reissue_task`, `mythic_reissue_task_with_handler` (reissue creates a new task).
 - Requesting OPSEC bypass: `mythic_request_opsec_bypass`.
 - Creating, rebuilding, updating, or deleting payloads: `mythic_create_payload`, `mythic_rebuild_payload`, `mythic_update_payload`, `mythic_delete_payload`.
 - Creating/importing/updating/deleting callbacks, importing callback config, or changing P2P edges.
@@ -133,7 +133,8 @@ Before calling any tool marked **[CONFIRM]** in [references/workflows.md](refere
 - Treating `response_text` Base64 as plaintext instead of decoding it.
 - Assuming `mythic_wait_for_task` timeout means failure; poll `mythic_get_task` instead.
 - Assuming every ID in `mythic_get_tasks_batch` exists; missing tasks are omitted.
-- Treating bulk tasking as all-or-nothing; inspect per-callback `success`/`error`.
+- Treating bulk tasking as all-or-nothing; inspect per-callback `success`/`error` in `structuredContent.items`.
+- Reissuing a task without operator approval; `mythic_reissue_task` / `mythic_reissue_task_with_handler` create a new task.
 - Calling `mythic_login`/`mythic_logout`/`mythic_refresh_token` in token mode.
 - Using `payload_uuid` with `mythic_get_payload_commands`, which takes integer `payload_id`.
 - Expecting global C2 listener control or operation/operator administration tools; they do not exist.

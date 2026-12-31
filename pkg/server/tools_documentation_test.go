@@ -454,6 +454,8 @@ func TestHandleGetDocumentation_NotFound(t *testing.T) {
 	_, _, err := s.handleGetDocumentation(nil, &mcp.CallToolRequest{}, getDocumentationArgs{Path: "nonexistent/path"})
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "documentation not found")
+	assert.Contains(t, err.Error(), "mythic_list_documentation")
+	assert.NotContains(t, err.Error(), "mythic_search_documentation")
 }
 
 func TestHandleGetDocumentation_EmptyPath(t *testing.T) {

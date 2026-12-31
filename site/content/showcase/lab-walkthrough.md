@@ -8,7 +8,7 @@ entirely through AI conversation, using the Mythic MCP Server.
     - Xenon agent (Windows)
     - Poseidon agent (Linux/macOS)
     - httpx and tcp C2 profiles
-    - Mythic MCP Server connected via HTTP/SSE
+    - Mythic MCP Server connected via Streamable HTTP
 
 ---
 

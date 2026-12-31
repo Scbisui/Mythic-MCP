@@ -13,6 +13,8 @@ services:
       MYTHIC_PASSWORD: ${MYTHIC_PASSWORD-}
       MYTHIC_SSL: ${MYTHIC_SSL-true}
       MYTHIC_SKIP_TLS_VERIFY: ${MYTHIC_SKIP_TLS_VERIFY-true}
+      MYTHIC_EXPECTED_OPERATION: ${MYTHIC_EXPECTED_OPERATION-}
+      MYTHIC_DOCS_URL: ${MYTHIC_DOCS_URL-}
 
       # MCP HTTP transport settings
       MCP_TRANSPORT: http
@@ -20,7 +22,7 @@ services:
 
       # File vending system
       FILE_VENDING_ENABLED: ${FILE_VENDING_ENABLED-true}
-      FILE_VENDING_BASE_URL: ${FILE_VENDING_BASE_URL-}
+      FILE_VENDING_BASE_URL: ${FILE_VENDING_BASE_URL-http://localhost:3333}
       FILE_STORAGE_PATH: ${FILE_STORAGE_PATH-/tmp/mythic-files}
       FILE_TOKEN_EXPIRY: ${FILE_TOKEN_EXPIRY-5m}
       FILE_MAX_SIZE_MB: ${FILE_MAX_SIZE_MB-100}
@@ -32,7 +34,9 @@ services:
     networks:
       - mythic_default
     ports:
-      - "${MCP_HTTP_PORT-3333}:3333"
+      # The server listens on MCP_HTTP_PORT inside the container, so map the
+      # same port on the host as well.
+      - "${MCP_HTTP_PORT-3333}:${MCP_HTTP_PORT-3333}"
 
 networks:
   mythic_default:

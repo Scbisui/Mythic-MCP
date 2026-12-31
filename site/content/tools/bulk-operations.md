@@ -11,13 +11,13 @@ Bulk tasking, batch task retrieval, and task search.
 
 ## `mythic_issue_task_bulk`
 
-Issue the same command to multiple callbacks in parallel. Useful for running enumeration commands (ps, ifconfig, ls) across many agents simultaneously. Returns results for each callback including successes and failures. Maximum 50 callbacks per call.
+Issue the same command to multiple callbacks in parallel. Useful for running enumeration commands (ps, ifconfig, ls) across many agents simultaneously. Returns results for each callback including successes and failures: per-callback items are in structuredContent.items with structuredContent.count, alongside a text summary. Maximum 50 callbacks per call.
 
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_ids` | `[]int` | :material-check-bold:{ title="Required" } **required** | List of callback display_ids to task. Get these from mythic_get_callbacks or mythic_get_active_callbacks. Maximum 50. |
+| `callback_ids` | `[]int` | :material-check-bold:{ title="Required" } **required** | List of callback display_ids to task. Get these from mythic_get_all_callbacks or mythic_get_active_callbacks. Maximum 50. |
 | `command` | `string` | :material-check-bold:{ title="Required" } **required** | Command name to execute on all callbacks (e.g. ps, ifconfig, ls). |
 | `params` | `string` | _optional_ | Command parameters (same for all callbacks). See mythic_issue_task for format details. |
 | `payload_type` | `string` | _optional_ | Optional: payload type for cross-type tasking. |

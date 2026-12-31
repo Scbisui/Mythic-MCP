@@ -15,7 +15,7 @@ flowchart TB
     end
 
     subgraph mcp_server ["Mythic MCP Server (Go)"]
-        transport["Transport Layer<br/>stdio · HTTP/SSE"]
+        transport["Transport Layer<br/>stdio · Streamable HTTP"]
         router["Tool Router<br/>118 tools, 17 categories"]
         sdk["Mythic Go SDK"]
     end
@@ -44,8 +44,8 @@ The server supports two MCP transport modes:
 
 | Mode | Use Case | Config |
 |------|----------|--------|
-| **stdio** | Claude Desktop, local CLI tools | Default — no extra config |
-| **HTTP/SSE** | Remote clients, Docker containers, shared access | `MCP_TRANSPORT=http MCP_HTTP_PORT=3333` |
+| **Streamable HTTP** (default) | Remote clients, Docker containers, shared access | `MCP_TRANSPORT=http MCP_HTTP_PORT=3333` (or `MCP_HTTP_ADDR`); MCP endpoint at `/mcp`, health at `/healthz`, download vending at `/download/` |
+| **stdio** | Claude Desktop, local CLI tools | `MCP_TRANSPORT=stdio` |
 
 ## Tool Registration
 

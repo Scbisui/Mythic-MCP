@@ -11,12 +11,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/nbaertsch/Mythic-MCP/pkg/logging"
 )
 
 // FileType categorizes the stored file for directory organization.
@@ -116,7 +117,7 @@ func New(cfg *Config) (*FileStore, error) {
 	// Start background cleanup
 	go fs.cleanupLoop()
 
-	log.Printf("[filestore] initialized storage at %s (token TTL=%s, cleanup=%s)",
+	logging.Infof("[filestore] initialized storage at %s (token TTL=%s, cleanup=%s)",
 		cfg.StoragePath, cfg.TokenExpiry, cfg.CleanupInterval)
 
 	return fs, nil
@@ -190,7 +191,7 @@ func (fs *FileStore) StoreFile(data []byte, filename string, fileType FileType, 
 		FileID:           fileID,
 	}
 
-	log.Printf("[filestore] stored %s (%s, %d bytes, expires %s)",
+	logging.Debugf("[filestore] stored %s (%s, %d bytes, expires %s)",
 		filename, fileType, len(data), vf.ExpiresAt.Format(time.RFC3339))
 
 	return resp, nil
@@ -274,7 +275,7 @@ func (fs *FileStore) ServeDownload(w http.ResponseWriter, r *http.Request) {
 	// Delete file after successful serve
 	os.Remove(vf.Path) //nolint:errcheck
 
-	log.Printf("[filestore] served and deleted %s (%s, %d bytes)",
+	logging.Debugf("[filestore] served and deleted %s (%s, %d bytes)",
 		vf.Filename, vf.FileType, len(data))
 }
 
@@ -316,7 +317,7 @@ func (fs *FileStore) cleanExpired() {
 	fs.mu.Unlock()
 
 	if removed > 0 {
-		log.Printf("[filestore] cleaned %d expired files", removed)
+		logging.Debugf("[filestore] cleaned %d expired files", removed)
 	}
 }
 

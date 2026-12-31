@@ -18,9 +18,9 @@
 </p>
 
 <p align="center">
-  <a href="https://nbaertsch.github.io/Mythic-MCP/"><strong>Documentation</strong></a> ·
-  <a href="https://nbaertsch.github.io/Mythic-MCP/tools/"><strong>Tool Reference</strong></a> ·
-  <a href="https://nbaertsch.github.io/Mythic-MCP/showcase/lab-walkthrough/"><strong>Lab Walkthrough</strong></a>
+  <a href="https://scbisui.github.io/Mythic-MCP/"><strong>Documentation</strong></a> ·
+  <a href="https://scbisui.github.io/Mythic-MCP/tools/"><strong>Tool Reference</strong></a> ·
+  <a href="https://scbisui.github.io/Mythic-MCP/showcase/lab-walkthrough/"><strong>Lab Walkthrough</strong></a>
 </p>
 
 ---
@@ -48,7 +48,7 @@ flowchart LR
 - **MITRE ATT&CK** — technique lookup, task/command mapping
 - **+ 10 more categories** — credentials & artifacts, hosts, processes, screenshots, keylogs, tags, commands, payload discovery, documentation, bulk operations
 
-Full schema for every tool: **[Tool Reference →](https://nbaertsch.github.io/Mythic-MCP/tools/)**
+Full schema for every tool: **[Tool Reference →](https://scbisui.github.io/Mythic-MCP/tools/)**
 
 ---
 
@@ -59,12 +59,13 @@ Full schema for every tool: **[Tool Reference →](https://nbaertsch.github.io/M
 go build -o mythic-mcp ./cmd/mythic-mcp
 
 # Run (stdio — Claude Desktop)
+MCP_TRANSPORT=stdio \
 MYTHIC_URL=https://mythic.lab:7443 \
 MYTHIC_API_TOKEN=mtk_your-token \
 MYTHIC_EXPECTED_OPERATION=your-operation \
   ./mythic-mcp
 
-# Run (HTTP/SSE — Docker / remote)
+# Run (Streamable HTTP — Docker / remote; MCP endpoint at /mcp)
 MCP_TRANSPORT=http MCP_HTTP_PORT=3333 \
 MYTHIC_URL=https://mythic.lab:7443 \
 MYTHIC_API_TOKEN=mtk_your-token \
@@ -75,13 +76,14 @@ MYTHIC_EXPECTED_OPERATION=your-operation \
 ### Docker
 
 ```bash
-docker build -t mythic-mcp:latest .
+docker build -f local-test/Dockerfile -t mythic-mcp:latest .
 docker run -d --name mythic-mcp --network mythic_default \
   -p 3333:3333 \
   -e MYTHIC_URL=https://mythic_nginx:7443 \
   -e MYTHIC_API_TOKEN=mtk_your-token \
   -e MYTHIC_EXPECTED_OPERATION=your-operation \
   -e MCP_TRANSPORT=http -e MCP_HTTP_PORT=3333 \
+  -e FILE_VENDING_BASE_URL=http://localhost:3333 \
   -e MYTHIC_SKIP_TLS_VERIFY=true \
   mythic-mcp:latest
 ```
@@ -96,6 +98,7 @@ Add to `claude_desktop_config.json`:
     "mythic": {
       "command": "/path/to/mythic-mcp",
       "env": {
+        "MCP_TRANSPORT": "stdio",
         "MYTHIC_URL": "https://mythic.lab:7443",
         "MYTHIC_API_TOKEN": "mtk_your-token",
         "MYTHIC_EXPECTED_OPERATION": "your-operation"
@@ -105,22 +108,32 @@ Add to `claude_desktop_config.json`:
 }
 ```
 
-See the full [Getting Started guide](https://nbaertsch.github.io/Mythic-MCP/getting-started/) for all options.
+See the full [Getting Started guide](https://scbisui.github.io/Mythic-MCP/getting-started/) for all options.
 
 ---
 
 ## Configuration
 
-| Variable | Required | Description |
-|----------|:--------:|-------------|
-| `MYTHIC_URL` | ✓ | Mythic server URL |
-| `MYTHIC_API_TOKEN` | | Mythic 4 API token (`mtk_…`) — token-only auth, no `mythic_login` needed, bound to one operation by the Mythic server. JWT tokens are accepted for API compatibility but are **not** server-bound; pair them with `MYTHIC_EXPECTED_OPERATION`. **Recommended production setup: `MYTHIC_API_TOKEN=mtk_…` + `MYTHIC_EXPECTED_OPERATION`.** |
-| `MYTHIC_EXPECTED_OPERATION` | | Exact operation name lock. Strongly recommended with every mode and required for strict single-operation isolation with JWT or username/password auth. Mismatches are blocked. |
-| `MYTHIC_USERNAME` / `MYTHIC_PASSWORD` | | Alternative: username/password login mode via `mythic_login` (or first tool call when configured). Not usable in API token mode. Requires `MYTHIC_EXPECTED_OPERATION` for strict single-operation isolation. |
-| `MYTHIC_SKIP_TLS_VERIFY` | | Skip TLS verification (default `false`) |
-| `MCP_TRANSPORT` | | `stdio` (default) or `http` |
-| `MCP_HTTP_PORT` | | HTTP/SSE listen port (default `3333`) |
-| `MYTHIC_DOCS_URL` | | URL of Mythic documentation server (default: `http://mythic_documentation:8090`) |
+| Variable | Required | Default | Description |
+|----------|:--------:|---------|-------------|
+| `MYTHIC_URL` | ✓ | — | Mythic server URL |
+| `MYTHIC_API_TOKEN` | | — | Mythic 4 API token (`mtk_…`) — token-only auth, no `mythic_login` needed, bound to one operation by the Mythic server. JWT tokens are accepted for API compatibility but are **not** server-bound; pair them with `MYTHIC_EXPECTED_OPERATION`. **Recommended production setup: `MYTHIC_API_TOKEN=mtk_…` + `MYTHIC_EXPECTED_OPERATION`.** |
+| `MYTHIC_EXPECTED_OPERATION` | | — | Exact operation name lock. Strongly recommended with every mode and required for strict single-operation isolation with JWT or username/password auth. Mismatches are blocked. |
+| `MYTHIC_USERNAME` / `MYTHIC_PASSWORD` | | — | Alternative: username/password login mode via `mythic_login` (or first tool call when configured). Not usable in API token mode. Requires `MYTHIC_EXPECTED_OPERATION` for strict single-operation isolation. |
+| `MYTHIC_SSL` | | `true` | Use HTTPS/TLS when connecting to Mythic |
+| `MYTHIC_SKIP_TLS_VERIFY` | | `false` | Skip TLS certificate verification |
+| `MCP_TRANSPORT` | | `http` | `http` (Streamable HTTP) or `stdio` |
+| `MCP_HTTP_PORT` | | `3333` | Port for Streamable HTTP mode |
+| `MCP_HTTP_ADDR` | | `0.0.0.0:<MCP_HTTP_PORT>` | Full listen address for Streamable HTTP mode (overrides `MCP_HTTP_PORT` when set) |
+| `MYTHIC_DOCS_URL` | | `http://mythic_documentation:8090` | Base URL of the Mythic documentation server (fetches `/docs/index.json`) |
+| `TIMEOUT` | | `30s` | Mythic API request timeout (Go duration) |
+| `LOG_LEVEL` | | `info` | Logging verbosity: `debug`, `info`, `warn`, or `error`; unknown values fall back to `info` |
+| `FILE_VENDING_ENABLED` | | `true` | Serve downloaded files via one-time `/download/{file_id}?token=…` URLs |
+| `FILE_VENDING_BASE_URL` | | auto-detected | Base URL embedded in vending download links. When unset, derived from `MCP_HTTP_ADDR` (default `http://0.0.0.0:<port>`), so set explicitly for Docker or reverse-proxy deployments. |
+| `FILE_STORAGE_PATH` | | `/tmp/mythic-files` | Directory for temporarily stored vended files |
+| `FILE_TOKEN_EXPIRY` | | `5m` | Lifetime of one-time download tokens (Go duration) |
+| `FILE_MAX_SIZE_MB` | | `100` | Maximum size of a vended file in MB |
+| `FILE_CLEANUP_INTERVAL` | | `60s` | Interval for cleaning up expired vended files (Go duration) |
 
 <sub>¹ Provide either `MYTHIC_API_TOKEN` or `MYTHIC_USERNAME`/`MYTHIC_PASSWORD`. In every mode the server pins the authenticated user's current operation for its lifetime and rejects cross-operation access. In token mode, `mythic_login` is disabled and `mythic_logout` / `mythic_refresh_token` are unsupported; `mythic_is_authenticated` validates the token via whoami, and `mythic_get_current_user` always reports the pinned operation.</sub>
 
@@ -154,9 +167,9 @@ go test -v -tags=integration,e2e ./tests/integration/... -run 'TestE2E_' -timeou
   token account's current operation must exactly match
   `MYTHIC_EXPECTED_OPERATION`. The token value is never printed.
 - The full suite creates and deletes API tokens with scopes `["*"]`, so use a
-  **dedicated test token with `["*"]`** (or at least `apitoken.write` plus every
-  scope exercised by the tests, including the scopes needed to mint a wildcard
-  token). Do not reuse a production token.
+  **dedicated test token with `["*"]`** (or at least every scope exercised by
+  the tests, including the scopes needed to mint a wildcard token). Do not
+  reuse a production token.
 - `E2E_STRICT=1` fails on empty/skipped results; `MYTHIC_SKIP_TLS_VERIFY=true`
   matches the harness's TLS-skip setting for local lab certificates.
 
@@ -194,7 +207,7 @@ flowchart LR
     subgraph Mythic["Mythic C2 Framework"]
         API["GraphQL + REST"]
     end
-    CL -- "MCP (stdio / HTTP)" --> T
+    CL -- "MCP (stdio / Streamable HTTP)" --> T
     T -- "Go SDK" --> API
     API -- responses --> T
     T -- results --> CL
@@ -202,13 +215,13 @@ flowchart LR
 
 The server is a thin, type-safe translation layer. Each tool validates inputs against a JSON Schema derived from Go struct tags, calls the [Mythic Go SDK](https://github.com/nbaertsch/mythic-sdk-go), and returns structured results.
 
-Full architecture docs: **[Architecture →](https://nbaertsch.github.io/Mythic-MCP/architecture/)**
+Full architecture docs: **[Architecture →](https://scbisui.github.io/Mythic-MCP/architecture/)**
 
 ---
 
 ## Documentation Site
 
-The documentation at [nbaertsch.github.io/Mythic-MCP](https://nbaertsch.github.io/Mythic-MCP/) is auto-generated and deployed on every push to `main`. The [Tool Reference](https://nbaertsch.github.io/Mythic-MCP/tools/) pages are built by a Go program (`tools/gen-schema-docs`) that parses the source code directly — tool names, descriptions, and parameter schemas are always in sync.
+The documentation at [scbisui.github.io/Mythic-MCP](https://scbisui.github.io/Mythic-MCP/) is auto-generated from source and deployed via GitHub Pages (not yet deployed). The [Tool Reference](https://scbisui.github.io/Mythic-MCP/tools/) pages are built by a Go program (`tools/gen-schema-docs`) that parses the source code directly, so they stay in sync with the tool descriptions and schemas exposed by the MCP server.
 
 ```bash
 # Preview docs locally
@@ -216,21 +229,6 @@ pip install -r requirements-docs.txt
 go run ./tools/gen-schema-docs
 mkdocs serve
 ```
-
----
-
-## Contributing
-
-```bash
-git clone https://github.com/nbaertsch/Mythic-MCP.git
-cd Mythic-MCP && go mod download
-```
-
-- Run `golangci-lint run` before committing
-- Tool files follow the pattern in `pkg/server/tools_*.go`
-- Tool reference pages are auto-generated — don't edit `site/content/tools/*.md` by hand
-
-See [Contributing →](https://nbaertsch.github.io/Mythic-MCP/contributing/)
 
 ---
 

@@ -2,6 +2,15 @@
 
 Build, download, manage, and inspect agent payload binaries.
 
+!!! note "Download behavior"
+    When file vending is enabled (`FILE_VENDING_ENABLED=true`, the default),
+    `mythic_download_payload` stores the payload temporarily and returns a
+    one-time `/download/...` URL (`download_url`) that is single-use and
+    expires after `FILE_TOKEN_EXPIRY` (default 5 minutes). When file vending
+    is disabled or unavailable (for example if file store initialization fails),
+    it falls back to returning the payload content Base64-encoded in the
+    `payload_data` metadata field (with `size_raw` and `size_base64`).
+
 !!! info "Auto-generated"
     This page is **generated from source code** by the schema extractor.
     Do not edit by hand — changes will be overwritten.
@@ -168,7 +177,7 @@ Wait for a payload build to complete with timeout
 
 ## `mythic_download_payload`
 
-Get a one-time download URL for a built payload binary. Use curl or wget with the returned download_url to fetch the file. The URL token is single-use and expires after 5 minutes.
+Get a one-time download URL for a built payload binary when file vending is enabled (default); otherwise returns Base64-encoded `payload_data` in the result metadata. Use curl or wget with the returned `download_url` to fetch the file. The URL token is single-use and expires after `FILE_TOKEN_EXPIRY` (default 5 minutes).
 
 ### Parameters
 

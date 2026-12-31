@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"os/signal"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nbaertsch/Mythic-MCP/pkg/config"
+	"github.com/nbaertsch/Mythic-MCP/pkg/logging"
 	"github.com/nbaertsch/Mythic-MCP/pkg/server"
 )
 
@@ -29,8 +29,9 @@ func main() {
 	// Load configuration
 	cfg, err := config.LoadFromEnv()
 	if err != nil {
-		log.Fatalf("Failed to load configuration: %v", err)
+		logging.Fatalf("Failed to load configuration: %v", err)
 	}
+	logging.Configure(cfg.LogLevel)
 
 	// Auto-detect file vending base URL from HTTP listen address if not set
 	if cfg.FileVendingEnabled && cfg.FileVendingBaseURL == "" {
@@ -48,7 +49,7 @@ func main() {
 	// Create server
 	srv, err := server.NewServer(cfg)
 	if err != nil {
-		log.Fatalf("Failed to create server: %v", err)
+		logging.Fatalf("Failed to create server: %v", err)
 	}
 	defer srv.Close()
 
@@ -61,7 +62,7 @@ func main() {
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-sigChan
-		log.Println("Received shutdown signal, stopping server...")
+		logging.Infof("Received shutdown signal, stopping server...")
 		cancel()
 	}()
 
@@ -74,9 +75,9 @@ func main() {
 	switch transport {
 	case "stdio":
 		// Legacy: Run over stdio (for local/CLI use)
-		log.Println("Starting Mythic MCP Server (stdio transport)...")
+		logging.Infof("Starting Mythic MCP Server (stdio transport)...")
 		if err := srv.Run(ctx, &mcp.StdioTransport{}); err != nil {
-			log.Fatalf("Server error: %v", err)
+			logging.Fatalf("Server error: %v", err)
 		}
 
 	case "http":
@@ -105,7 +106,7 @@ func main() {
 		// File vending download endpoint
 		if fs := srv.FileStore(); fs != nil {
 			mux.HandleFunc("/download/", fs.ServeDownload)
-			log.Println("File vending enabled — download endpoint: /download/{file_id}?token=...")
+			logging.Infof("File vending enabled — download endpoint: /download/{file_id}?token=...")
 		}
 
 		// Health check endpoint
@@ -122,21 +123,21 @@ func main() {
 		// Graceful shutdown
 		go func() {
 			<-ctx.Done()
-			log.Println("Shutting down HTTP server...")
+			logging.Infof("Shutting down HTTP server...")
 			httpServer.Close()
 		}()
 
-		log.Printf("Starting Mythic MCP Server (HTTP transport) on %s", addr)
-		log.Printf("  Authentication: %s", srv.AuthModeDescription())
-		log.Printf("  MCP endpoint:    http://%s/mcp", addr)
-		log.Printf("  Health check:    http://%s/healthz", addr)
+		logging.Infof("Starting Mythic MCP Server (HTTP transport) on %s", addr)
+		logging.Infof("  Authentication: %s", srv.AuthModeDescription())
+		logging.Infof("  MCP endpoint:    http://%s/mcp", addr)
+		logging.Infof("  Health check:    http://%s/healthz", addr)
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("HTTP server error: %v", err)
+			logging.Fatalf("HTTP server error: %v", err)
 		}
 
 	default:
-		log.Fatalf("Unknown MCP_TRANSPORT=%q (supported: http, stdio)", transport)
+		logging.Fatalf("Unknown MCP_TRANSPORT=%q (supported: http, stdio)", transport)
 	}
 
-	log.Println("Server stopped")
+	logging.Infof("Server stopped")
 }

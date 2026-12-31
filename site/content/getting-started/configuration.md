@@ -16,6 +16,7 @@ All configuration is via **environment variables**. No config files needed.
 | `MYTHIC_EXPECTED_OPERATION` | — | Exact Mythic operation name lock. When set, the server's resolved current operation must match or data tool calls are blocked with a permission error. Strongly recommended with every mode, and **required for strict single-operation isolation with JWT or username/password auth**. |
 | `MYTHIC_USERNAME` | — | Username for username/password login mode (alternative to API token) |
 | `MYTHIC_PASSWORD` | — | Password for username/password login mode |
+| `MYTHIC_SSL` | `true` | Use HTTPS/TLS when connecting to Mythic |
 | `MYTHIC_SKIP_TLS_VERIFY` | `false` | Skip TLS certificate verification |
 
 !!! note "Mythic 4 authentication"
@@ -61,12 +62,39 @@ MYTHIC_EXPECTED_OPERATION=your-operation
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MCP_TRANSPORT` | `stdio` | `stdio` or `http` |
-| `MCP_HTTP_PORT` | `3333` | Port for HTTP/SSE mode |
+| `MCP_TRANSPORT` | `http` | `http` (Streamable HTTP) or `stdio` |
+| `MCP_HTTP_PORT` | `3333` | Port for Streamable HTTP mode |
+| `MCP_HTTP_ADDR` | `0.0.0.0:<MCP_HTTP_PORT>` | Full listen address for Streamable HTTP mode; overrides `MCP_HTTP_PORT` when set |
+
+In Streamable HTTP mode the server exposes the MCP endpoint at `/mcp`, a
+health check at `/healthz`, and (when file vending is enabled) one-time
+downloads at `/download/{file_id}?token=...`.
+
+## Optional — Server
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TIMEOUT` | `30s` | Mythic API request timeout (Go duration, e.g. `30s`, `2m`) |
+| `LOG_LEVEL` | `info` | Logging verbosity: `debug`, `info`, `warn`, or `error`; unknown values fall back to `info` |
 
 ## Optional — Documentation
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MYTHIC_DOCS_PATH` | `/root/mythic/documentation-docker/content` | Path to Mythic docs content directory |
-| `LOG_LEVEL` | `info` | Logging verbosity (`debug`, `info`, `warn`, `error`) |
+| `MYTHIC_DOCS_URL` | `http://mythic_documentation:8090` | Base URL of the Mythic documentation server; the server fetches `<MYTHIC_DOCS_URL>/docs/index.json` |
+
+## Optional — File Vending
+
+When enabled, `mythic_download_file` and `mythic_download_payload` store the
+downloaded content temporarily and return a one-time `/download/...` URL
+instead of inline Base64. If file vending is disabled, both tools fall back to
+returning Base64-encoded content.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `FILE_VENDING_ENABLED` | `true` | Enable one-time download URLs via the file vending endpoint |
+| `FILE_VENDING_BASE_URL` | auto-detected | Base URL embedded in returned download links. If unset, the server derives it from the HTTP listen address (`MCP_HTTP_ADDR` or `http://0.0.0.0:<MCP_HTTP_PORT>`), which can produce `http://0.0.0.0:<port>`; set it explicitly for Docker or reverse-proxy deployments (e.g. `http://mythic-mcp-host:3333`). |
+| `FILE_STORAGE_PATH` | `/tmp/mythic-files` | Directory for temporarily stored vended files |
+| `FILE_TOKEN_EXPIRY` | `5m` | Lifetime of one-time download tokens (Go duration) |
+| `FILE_MAX_SIZE_MB` | `100` | Maximum size of a vended file in MB |
+| `FILE_CLEANUP_INTERVAL` | `60s` | Interval between expired-file cleanup runs (Go duration) |

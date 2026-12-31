@@ -78,7 +78,7 @@ Get all commands loaded in a callback, including both the agent's built-in comma
 
 ## `mythic_export_callback_config`
 
-Export a callback's configuration as JSON. Requires the callback display_id (the number shown in the Mythic UI). Use mythic_get_callbacks to find the display_id for a callback.
+Export a callback's configuration as JSON. Requires the callback display_id (the number shown in the Mythic UI). Use mythic_get_all_callbacks or mythic_get_active_callbacks to find the display_id for a callback.
 
 ### Parameters
 

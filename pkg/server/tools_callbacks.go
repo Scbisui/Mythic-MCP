@@ -56,7 +56,7 @@ func (s *Server) registerCallbacksTools() {
 		Name: "mythic_export_callback_config",
 		Description: "Export a callback's configuration as JSON. " +
 			"Requires the callback display_id (the number shown in the Mythic UI). " +
-			"Use mythic_get_callbacks to find the display_id for a callback.",
+			"Use mythic_get_all_callbacks to find the display_id for a callback.",
 	}, s.handleExportCallbackConfig)
 
 	// mythic_import_callback_config - Import callback config

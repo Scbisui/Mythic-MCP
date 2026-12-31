@@ -3,13 +3,13 @@ package server
 import (
 	"context"
 	"fmt"
-	"log"
 	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nbaertsch/Mythic-MCP/pkg/config"
 	"github.com/nbaertsch/Mythic-MCP/pkg/filestore"
+	"github.com/nbaertsch/Mythic-MCP/pkg/logging"
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic"
 )
 
@@ -52,6 +52,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	if cfg == nil {
 		return nil, fmt.Errorf("config is required")
 	}
+	logging.Configure(cfg.LogLevel)
 
 	// Create Mythic SDK client configuration
 	mythicConfig := &mythic.Config{
@@ -96,7 +97,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		}
 		fs, err := filestore.New(fsCfg)
 		if err != nil {
-			log.Printf("Warning: failed to initialize file store: %v (file vending disabled)", err)
+			logging.Warnf("Warning: failed to initialize file store: %v (file vending disabled)", err)
 		} else {
 			server.fileStore = fs
 		}
@@ -113,7 +114,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 
 // Authenticate logs in to the Mythic instance. Call this before serving.
 func (s *Server) Authenticate(ctx context.Context) error {
-	log.Println("Authenticating with Mythic...")
+	logging.Infof("Authenticating with Mythic...")
 	s.operationMu.Lock()
 	defer s.operationMu.Unlock()
 
@@ -129,7 +130,7 @@ func (s *Server) Authenticate(ctx context.Context) error {
 	if err := s.ensureOperationContextLocked(ctx); err != nil {
 		return fmt.Errorf("failed to establish operation context: %w", err)
 	}
-	log.Println("Successfully authenticated with Mythic")
+	logging.Infof("Successfully authenticated with Mythic")
 	return nil
 }
 
@@ -144,7 +145,7 @@ func (s *Server) MCPServer() *mcp.Server {
 // establish a session.
 // For HTTP serving, use MCPServer() with a StreamableHTTPHandler instead.
 func (s *Server) Run(ctx context.Context, transport mcp.Transport) error {
-	log.Printf("Starting MCP server (%s)...", s.AuthModeDescription())
+	logging.Infof("Starting MCP server (%s)...", s.AuthModeDescription())
 	return s.mcpServer.Run(ctx, transport)
 }
 

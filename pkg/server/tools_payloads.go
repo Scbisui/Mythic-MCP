@@ -5,11 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nbaertsch/Mythic-MCP/pkg/filestore"
+	"github.com/nbaertsch/Mythic-MCP/pkg/logging"
 	"github.com/nbaertsch/mythic-sdk-go/pkg/mythic/types"
 )
 
@@ -86,7 +86,7 @@ func (s *Server) registerPayloadsTools() {
 	// mythic_download_payload - Download a built payload
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "mythic_download_payload",
-		Description: "Get a one-time download URL for a built payload binary. Use curl or wget with the returned download_url to fetch the file. The URL token is single-use and expires after 5 minutes.",
+		Description: "Get a one-time download URL for a built payload binary when file vending is enabled (default); otherwise returns Base64-encoded `payload_data` in the result metadata. Use curl or wget with the returned `download_url` to fetch the file. The URL token is single-use and expires after `FILE_TOKEN_EXPIRY` (default 5 minutes).",
 	}, s.handleDownloadPayload)
 }
 
@@ -588,12 +588,12 @@ func (s *Server) resolveFileParams(ctx context.Context, profileName string, para
 			continue
 		}
 		// It's raw content — upload it as a file
-		log.Printf("[resolveFileParams] auto-uploading %s content for C2 profile %q (%d bytes)", key, profileName, len(strVal))
+		logging.Debugf("[resolveFileParams] auto-uploading %s content for C2 profile %q (%d bytes)", key, profileName, len(strVal))
 		fileID, err := s.mythicClient.UploadFile(ctx, fmt.Sprintf("%s_%s.toml", profileName, key), []byte(strVal))
 		if err != nil {
 			return nil, fmt.Errorf("failed to upload %s: %w", key, err)
 		}
-		log.Printf("[resolveFileParams] uploaded %s as file %s", key, fileID)
+		logging.Debugf("[resolveFileParams] uploaded %s as file %s", key, fileID)
 		params[key] = fileID
 	}
 

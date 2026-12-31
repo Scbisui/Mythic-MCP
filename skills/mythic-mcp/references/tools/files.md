@@ -57,7 +57,7 @@ Upload a file to Mythic for later use (tasking, payload building, etc.)
 
 ## `mythic_download_file`
 
-Get a one-time download URL for a file stored in Mythic. Use curl or wget with the returned download_url to fetch the file content. The URL token is single-use and expires after 5 minutes.
+Download a file stored in Mythic. When file vending is enabled (`FILE_VENDING_ENABLED=true`, default), returns a one-time `download_url` (single-use, default expiry 5 minutes) along with `filename`, `size`, `content_type`, `expires_in_seconds`, and `file_id` in `structuredContent`; fetch it with curl or wget. When file vending is disabled/unavailable, falls back to Base64 `file_data` (with `file_uuid` and `size`) in `structuredContent`.
 
 ### Parameters
 
@@ -81,7 +81,7 @@ Delete a file from Mythic by its UUID
 
 ## `mythic_bulk_download_files`
 
-Get a download URL for multiple files bundled as a single ZIP archive. Use curl or wget with the returned URL to fetch the ZIP.
+Get a download URL for multiple files bundled as a single ZIP archive. Use curl or wget with the returned URL to fetch the ZIP. Returns `zip_url` and `file_count` in `structuredContent`; this uses Mythic's bulk download endpoint rather than file vending.
 
 ### Parameters
 

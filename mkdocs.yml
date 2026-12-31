@@ -1,12 +1,12 @@
 site_name: Mythic MCP Server
-site_url: https://nbaertsch.github.io/Mythic-MCP/
+site_url: https://scbisui.github.io/Mythic-MCP/
 site_description: >-
   AI-powered red team operations — a production MCP server for the
   Mythic C2 Framework, exposing 118 tools to AI assistants.
 site_author: nbaertsch
 repo_url: https://github.com/nbaertsch/Mythic-MCP
 repo_name: nbaertsch/Mythic-MCP
-edit_uri: edit/main/site/
+edit_uri: edit/main/site/content/
 
 copyright: Copyright &copy; 2025-2026 nbaertsch
 
@@ -122,4 +122,3 @@ nav:
   - Showcase:
       - showcase/index.md
       - Lab Walkthrough: showcase/lab-walkthrough.md
-  - Contributing: contributing.md

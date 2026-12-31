@@ -10,11 +10,13 @@ Bulk tasking, batch task retrieval, and task search.
 
 Issue the same command to multiple callbacks in parallel. Useful for running enumeration commands (ps, ifconfig, ls) across many agents simultaneously. Returns results for each callback including successes and failures. Maximum 50 callbacks per call.
 
+Returns `{"items": [...], "count": N}` in `structuredContent` (one object per callback in input order: `callback_id`, `success`, and `task` or `error`) plus summary text.
+
 ### Parameters
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `callback_ids` | `[]int` | **required** | List of callback display_ids to task. Get these from mythic_get_callbacks or mythic_get_active_callbacks. Maximum 50. |
+| `callback_ids` | `[]int` | **required** | List of callback display_ids to task. Get these from mythic_get_all_callbacks or mythic_get_active_callbacks. Maximum 50. |
 | `command` | `string` | **required** | Command name to execute on all callbacks (e.g. ps, ifconfig, ls). |
 | `params` | `string` | _optional_ | Command parameters (same for all callbacks). See mythic_issue_task for format details. |
 | `payload_type` | `string` | _optional_ | Optional: payload type for cross-type tasking. |

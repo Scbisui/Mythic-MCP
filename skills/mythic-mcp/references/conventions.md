@@ -21,9 +21,8 @@ Tools return MCP `CallToolResult` objects with text content and, for most tools,
 
 - `content` usually contains a human-readable summary plus pretty-printed JSON.
 - `structuredContent` is the machine-readable result. Prefer it for parsing; use `content` for context and summaries.
-- Most list-returning tools wrap results as `{"items": [...], "count": N}` (MCP structured content must be a JSON object). Empty results use `"items": []`, `"count": 0`.
+- Most list-returning tools wrap results as `{"items": [...], "count": N}` (MCP structured content must be a JSON object). Empty results use `"items": []`, `"count": 0`. This includes `mythic_issue_task_bulk`, whose `items` are per-callback results (`callback_id`, `success`, `task`, or `error`).
 - Non-list tools return their object/map directly in `structuredContent` (for example a task, operator, credential, `{"success": true}`, or `{"authenticated": true}`).
-- `mythic_issue_task_bulk` returns a per-callback result **array** in `structuredContent` (`callback_id`, `success`, `task` or `error`) plus summary text. Do not assume every tool wraps lists in `items`.
 - Some text-only tools (for example `mythic_login`, `mythic_logout`) may have no `structuredContent`.
 - `mythic_list_documentation` can return a normal text result beginning `Failed to fetch documentation: ...` when the docs server is unreachable; check for that text rather than expecting only `isError`.
 
@@ -41,7 +40,6 @@ Tool failures are returned as MCP error results (`isError: true`) with an explan
 | Invalid input | `IssueTask: command is required: invalid input` | Missing/malformed arguments; fix and retry only if safe |
 | Timeout | `WaitForTaskComplete: task 5 did not complete within 60 seconds: request timeout` | Task still running or unreachable; poll task state, don't assume failure |
 | Task failed | `WaitForTaskComplete: task 5 failed: <stderr>: task failed` | Task reached error status; inspect task/output |
-| Unsupported | `Function not implemented` | Mythic runtime does not implement mutation (for example reissue tools); do not retry |
 | Generic | `Mythic operation failed: ...` | Unclassified upstream error; inspect detail |
 
 ## IDs
@@ -96,12 +94,16 @@ decoded = base64.b64decode(compact + "=" * (-len(compact) % 4)).decode("utf-8", 
 - `mythic_get_callback_responses` / `mythic_get_latest_responses` / `mythic_search_responses`: default limit 100/50/50 respectively (search applies limit after retrieval).
 - `mythic_get_files` / `mythic_get_downloaded_files`: default limit 100.
 
+### Reissue semantics
+
+`mythic_reissue_task` and `mythic_reissue_task_with_handler` both take a task `display_id` and fetch the original task, then issue a **new** identical task (command, callback, parameter group, and original params) through the normal task-issuance path. They create a new task with its own display ID, so treat them as task issuance: obtain explicit operator approval before calling. The returned task object reflects the new task.
+
 ### Bulk tasking semantics
 
 `mythic_issue_task_bulk`:
 
 - Requires 1–50 callback display IDs; 0 or more than 50 returns an error.
-- Issues the same command concurrently to each callback and returns per-callback results in input order (`callback_id`, `success`, `task` or `error`).
+- Issues the same command concurrently to each callback and returns `{"items": [...], "count": N}` in `structuredContent`, with per-callback results in input order (`callback_id`, `success`, `task` or `error`).
 - Partial failure is normal: some callbacks may succeed and others fail. Do not retry failed callbacks blindly; inspect each `error` and confirm whether target state changed.
 - No rollback/transaction. Always obtain operator approval before bulk tasking.
 - Supports optional `payload_type` for cross-type tasking.
