@@ -99,6 +99,7 @@ nav:
       - Installation: getting-started/installation.md
       - Configuration: getting-started/configuration.md
       - Claude Desktop: getting-started/claude-desktop.md
+      - E2E Testing: getting-started/e2e-testing.md
   - Architecture: architecture.md
   - Tool Reference:
       - tools/index.md

@@ -49,10 +49,13 @@ All configuration is via **environment variables**. No config files needed.
     platform permissions govern operation access. Non-auth E2E tests share one
     authenticated MCP session per test process to avoid repeated logins; auth
     tests use isolated sessions. After the suite finishes, the E2E harness
-    stops seeded payload processes and best-effort cleans up E2E callbacks,
-    payloads, files, credentials, tag types, artifacts, and leaked E2E API
-    tokens in the current operation using soft-delete/deactivate actions
-    (`E2E_KEEP_RESOURCES=1` skips this cleanup).
+    runs a best-effort cleanup in the current operation: it stops seeded payload
+    processes, deactivates E2E callbacks, soft-deletes E2E payloads/files/
+    credentials, removes E2E tags/tag types, resolves unresolved E2E artifacts,
+    deletes leaked E2E API tokens, and removes local seed files. Set
+    `E2E_KEEP_RESOURCES=1` to skip cleanup. See
+    [E2E Testing](e2e-testing.md) for matching rules, baseline safety, and
+    cleanup log details.
 
 Recommended production configuration:
 

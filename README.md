@@ -186,14 +186,16 @@ invalid-credential flows; token mode asserts their explicit rejection instead.
 Non-auth E2E tests share one authenticated MCP session per test process to
 avoid repeated logins; auth tests still use isolated sessions.
 
-After the test suite exits (including on failure), the E2E harness runs a
-best-effort cleanup for the current operation: it stops seeded Poseidon payload
-processes, deactivates E2E callbacks, soft-deletes E2E payloads, files, and
-credentials, deletes E2E tag types/tags, resolves E2E artifacts, deletes leaked
-E2E API tokens, and removes local seeded payload binaries/logs. Cleanup uses
-Mythic soft-delete/deactivate actions and never hard-deletes callbacks or
-tasks; baseline resources are left untouched. Set `E2E_KEEP_RESOURCES=1` to
-skip automatic cleanup.
+After the test suite exits (including on failure), `TestMain` runs a
+best-effort cleanup for the current operation (see
+[E2E Testing](site/content/getting-started/e2e-testing.md) for full details):
+it stops seeded Poseidon payload processes, deactivates E2E callbacks,
+soft-deletes E2E payloads/files/credentials, removes E2E tags/tag types,
+resolves unresolved E2E artifacts, deletes leaked E2E API tokens, and removes
+local seed files. Cleanup is scoped to the current operation and E2E markers,
+uses soft-delete/deactivate or standard delete actions without hard-deleting
+callbacks/tasks, and leaves baseline resources untouched. Set
+`E2E_KEEP_RESOURCES=1` to skip automatic cleanup.
 
 ---
 

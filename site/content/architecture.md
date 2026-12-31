@@ -161,6 +161,6 @@ Mythic-MCP/
 ├── tools/
 │   └── gen-schema-docs/  # Schema → Markdown generator
 ├── site/                 # This documentation site
-├── tests/                # E2E integration tests
+├── tests/                # E2E integration tests and post-suite cleanup
 └── mkdocs.yml            # Site configuration
 ```
